@@ -1,1 +1,0 @@
-- Svislá lišta: panel se záložkami se otevírá vedle lišty (vpravo nebo vlevo, kde je víc místa) a celý na obrazovce – dřív se otevřel pod celou lištou mimo obrazovku.

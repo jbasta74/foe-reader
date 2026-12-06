@@ -759,6 +759,27 @@ const tests = {
     if (!r.p1.filled || !r.p1.short || !/Jan 200 \(o 180 méně\)/.test(r.html)) throw new Error(JSON.stringify(r));
     return errors;
   },
+  async 'Svislá lišta: panel se záložkami se otevře vedle lišty a celý na obrazovce'() {
+    const errors = [];
+    for (const x of [1250, 40]) {
+      const { pg, errors: e } = await page([startup()], { uiBar: true, barVertical: true });
+      errors.push(...e);
+      await pg.evaluate((px) => localStorage.setItem('foeReaderPos', JSON.stringify({ x: px, y: 150 })), x);
+      await pg.reload(); await pg.waitForTimeout(900);
+      await pg.locator('#foe-reader-host #toggle').click();
+      await pg.waitForTimeout(400);
+      const r = await pg.evaluate(() => {
+        const sr = document.getElementById('foe-reader-host').shadowRoot;
+        const p = sr.getElementById('panel').getBoundingClientRect(), b = sr.getElementById('bar').getBoundingClientRect();
+        return { p: [p.left, p.top, p.right, p.bottom].map(Math.round), b: [b.left, b.right].map(Math.round), open: sr.getElementById('panel').classList.contains('open') };
+      });
+      const [l, t, rr, bb] = r.p;
+      if (!r.open || l < 0 || t < 0 || rr > 1300 || bb > 900) throw new Error('panel mimo obrazovku: ' + JSON.stringify(r));
+      if (!(rr <= r.b[0] || l >= r.b[1])) throw new Error('panel překrývá lištu: ' + JSON.stringify(r));
+      await pg.close();
+    }
+    return errors;
+  },
   async 'Nához: 1 FP na P1 místo nedrží (volné, v textu), po zaplnění budovy je jisté'() {
     const { pg, errors } = await page([startup()]);
     const r = await pg.evaluate(() => {

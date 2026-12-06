@@ -520,6 +520,20 @@ function placePanel() {
   const btnW = root.getElementById('toggle').offsetWidth;
   const sz = loadPanelSize();
   const pw = Math.min(sz.w || 580, window.innerWidth * 0.96);
+  const bar = root.getElementById('bar');
+  if (cfg.uiBar && cfg.barVertical && bar?.offsetWidth) {
+    // svislá lišta: panel vedle lišty (vpravo, nebo vlevo, kde je víc místa), shora zarovnaný s lištou a celý na obrazovce
+    const bw = bar.offsetWidth, right = window.innerWidth - x - bw - 6, left = x - 6;
+    const w = Math.max(320, Math.min(pw, Math.max(right, left) - 4));
+    const H = Math.min(sz.h || 600, window.innerHeight - 16);
+    panel.style.width = w + 'px';
+    panel.style.left = (right >= w || right >= left ? bw + 6 : -w - 6) + 'px';
+    panel.style.top = Math.max(8 - y, Math.min(0, window.innerHeight - 8 - y - H)) + 'px';
+    panel.style.bottom = 'auto';
+    panel.style.maxHeight = (window.innerHeight - 16) + 'px';
+    panel.style.height = sz.h ? H + 'px' : '';
+    return;
+  }
   panel.style.width = pw + 'px';
   panel.style.left = (x + pw > window.innerWidth ? Math.max(-x, btnW - pw) : 0) + 'px';
   const below = y < window.innerHeight / 2;

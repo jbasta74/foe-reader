@@ -866,6 +866,110 @@ const tests = {
     if (!/184 → 185 .*✓/.test(r.html) || !(r.u.blueprint_gold > 0) || !(r.u.g_a > 0) || !(r.u.medals > 0)) throw new Error('odemčení: ' + JSON.stringify(r.u) + r.html.slice(0, 300));
     return errors;
   },
+  async 'Kalkulačka: rezervace místa (vypadne z textu, uvolní se po vkladu)'() {
+    const { pg, errors } = await page([startup()]);
+    const r = await pg.evaluate(() => {
+      cfg.arcFactor = 1.9;
+      const ent = { id: 77, player_id: 1, cityentity_id: 'X_BronzeAge_Landmark2', level: 10, state: { forge_points_for_level_up: 1000, invested_forge_points: 0 } };
+      const rows = (h) => [100, 50, 20].map((a, i) => ({ rank: i + 1, reward: { strategy_point_amount: a }, ...(h && i === 1 ? { player: { player_id: 5, name: 'Eva' }, forge_points: 95 } : {}) }));
+      localStorage.removeItem('foeReaderGbRes');
+      gbResToggle(ent, 2);
+      const a = nahozCalc(rows(false), ent, 'Já');
+      const html = viewNahoz(a, 'x').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
+      const b = nahozCalc(rows(true), { ...ent, state: { ...ent.state, invested_forge_points: 95 } }, 'Já');
+      return { text: a.text, res: a.places[1].reserved, html, after: gbResGet(ent), bText: b.text, stale: nahozCalc(rows(false), { ...ent, state: { ...ent.state, invested_forge_points: 40 } }, 'Já').stale };
+    });
+    if (!r.res || /P2/.test(r.text) || !/P1\(190\) P3\(38\)/.test(r.text) || !/rezervováno/.test(r.html)) throw new Error(JSON.stringify(r).slice(0, 600));
+    if (r.after.length || /P2/.test(r.bText)) throw new Error('rezervace se po vkladu neuvolnila: ' + JSON.stringify(r.after) + ' ' + r.bText);
+    if (r.stale !== 40) throw new Error('nové vklady mimo pořadí: ' + r.stale);
+    return errors;
+  },
+  async 'Investice: přehled příspěvků, přeplacení a dokončená úroveň se ziskem'() {
+    const { pg, errors } = await page([startup([arc])]);
+    const r = await pg.evaluate(() => {
+      localStorage.removeItem('foeReaderInvest'); invCache = null;
+      const row = (pid, name, eid, cid, lvl, fp, rank, cur, max, reward) => ({ player: { player_id: pid, name }, entity_id: eid, city_entity_id: cid, name: cid, level: lvl, forge_points: fp, rank,
+        current_progress: cur, max_progress: max, currentTier: { value: 'copper' }, reward: { strategy_point_amount: reward, resources: { medals: 10 } }, __class__: 'GreatBuildingContributionRow' });
+      invFromContributions([row(5, 'Eva', 501, 'Zeus', 20, 100, 2, 900, 1000, 60), row(6, 'Petr', 601, 'Kolos', 30, 50, 1, 200, 1000, 40)]);
+      invFromContributions([row(5, 'Eva', 501, 'Zeus', 20, 100, 3, 950, 1000, 30), row(6, 'Petr', 601, 'Kolos', 30, 50, 1, 200, 1000, 40)]);
+      const html1 = viewInvest().replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
+      invLevelUp({ id: 9, type: 'great_building_contribution', other_player: { player_id: 5, name: 'Eva' }, great_building_name: 'Zeus', level: 21, rank: 3 }, true);
+      const v = invLoad();
+      return { html1, done: v.done, open: Object.keys(v.open) };
+    });
+    if (!/Eva Zeus 20→21 50 2\. ➜ 3\. 100 \d+ [−-]\d+ přeplaceno/.test(r.html1)) throw new Error(r.html1.slice(0, 700));
+    if (!/Petr Kolos .* 🔒 jisté|Petr Kolos .* nejisté/.test(r.html1)) throw new Error(r.html1.slice(0, 700));
+    const d = r.done[0];
+    if (!d || d.invested !== 100 || d.lastRank !== 2 || d.rank !== 3 || d.reward == null || r.open.includes('501')) throw new Error(JSON.stringify(r.done) + JSON.stringify(r.open));
+    return errors;
+  },
+  async 'Úrovně VB: zboží na odemčení všech VB podle věků'() {
+    const { pg, errors } = await page([startup([{ ...arc, level: 184, max_level: 186 }])]);
+    const r = await pg.evaluate(() => {
+      const cid = 'X_FutureEra_Landmark1';
+      (S.gbMeta ||= new Map()).set(cid, { rework: true, maxTier: 'gold', goods: ['g_a', 'g_b'] });
+      S.goodsEra.set('g_a', 'FutureEra'); S.goodsEra.set('g_b', 'FutureEra');
+      S.resources.g_a = 5;
+      gbPlan = { id: 10, from: null, to: null, mode: 'goods', n: 2 };
+      const need = gbUnlockCosts(cid, 187).g_a + gbUnlockCosts(cid, 188).g_a;
+      const html = viewGbLevels().replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
+      gbPlan = { id: null, from: null, to: null };
+      return { need, html };
+    });
+    const nf = (x) => x.toLocaleString('cs-CZ').replace(/ /g, ' ');
+    if (!(r.need > 0) || !r.html.includes(`g_a ${nf(r.need)} 5 ${nf(r.need - 5)}`)) throw new Error(r.need + ' ' + r.html.slice(0, 800));
+    return errors;
+  },
+  async 'Rating: Velké budovy na vyšších úrovních podle bonusů z metadat'() {
+    const gb = { id: 30, player_id: 1, cityentity_id: 'X_Test_Landmark1', type: 'greatbuilding', level: 50, __class__: 'CityMapEntity',
+      bonuses: [{ type: 'military_boost', value: 20, bonusCategory: { value: 'passiveBonus' } }, { type: 'strategy_points', value: 10, bonusCategory: { value: 'productionBonus' } }],
+      state: { current_product: { production_time: 86400, products: [{ name: 'strategy_points', product: { resources: { strategy_points: 10 } } }] } } };
+    const { pg, errors } = await page([startup([gb])]);
+    const r = await pg.evaluate(() => {
+      S.ent.set('X_Test_Landmark1', { w: 4, l: 4, road: 0, type: 'greatbuilding' });
+      (S.gbLvlBonus ||= new Map()).set('X_Test_Landmark1', [
+        { type: 'strategy_points', bonusCategory: { value: 'productionBonus' }, valuesMap: { 1: { value: 5 }, 101: { value: 50 } } },
+        { type: 'military_boost', bonusCategory: { value: 'passiveBonus' }, targetedFeature: 'all', valuesMap: { 1: { value: 2 }, 101: { value: 40 } } }]);
+      const v101 = gbValuesAt(S.entities.get(30), 101).v, now = gbValuesAt(S.entities.get(30), null).v;
+      const html = viewGbLevelRating().replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
+      return { v101, now, html };
+    });
+    if (r.v101.strategy_points !== 50 || r.v101['aa-all'] !== 40 || r.v101['ad-all'] !== 40 || r.now.strategy_points !== 10 || r.now['aa-all'] !== 20) throw new Error(JSON.stringify(r));
+    // skóre na úr. 101 = 50/16/8 + 2 × 40/16/8 = 1,02 (váhy FP 8, útok/obrana útočníka všude 8)
+    if (!/X_Test_Landmark1 \(50\) [\d,]+ 1,02/.test(r.html)) throw new Error(r.html.slice(0, 600));
+    return errors;
+  },
+  async 'Událost: úkoly, minivýzva, denní výzva, liga a měna'() {
+    const q = (id, type, cat, title, cur, max, reward, state = 'accepted') => ({ id, type, category: cat, title, state, successConditions: [{ description: 'Splň úkoly', currentProgress: cur, maxProgress: max }],
+      genericRewards: reward ? [{ type: 'resource', subType: 'winter_bells', amount: 10, name: reward }] : [] });
+    const { pg, errors } = await page([startup(),
+      msg('QuestService.getUpdates', [q(1, 'SeasonSpecial_w_counter', 'events', 'C4', 50, 54, '260 Bells'), q(2, 'SeasonSpecial_w_counter', 'events', 'C5', 50, 70, '100 Bells'),
+        q(3, 'SeasonSpecial_w', 'events', 'Postav sněhuláka', 1, 3, null), q(4, 'story', 'story', 'Příběh', 0, 1, null), q(5, 'MiniChallenge_x_counter', 'miniChallenge', 'M2', 11, 12, '5 Klíčů')]),
+      msg('ChallengeService.getActiveChallenges', [{ title: 'Denní výzva', tasks: [{ description: 'Splň výzvu', currentProgress: 6, maxProgress: 7 }], rewards: [{ name: 'Truhla' }] }]),
+      msg('LeagueService.getOverview', { leagueData: [{ name: 'Silver', pointsMin: 500 }, { name: 'Gold', pointsMin: 1035 }] }),
+      msg('LeagueService.getRank', { points: 812, league: 3, leagueName: 'Silver' }),
+      msg('ResourceService.getPlayerResources', { resources: { winter_bells: 279 } })]);
+    const t = await pg.evaluate(() => viewEvent().replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' '));
+    for (const re of [/Postav sněhuláka ?: Splň úkoly 1\/3/, /Splněno úkolů 50 · další odměna za 54 \(chybí 4\): 260 Bells/, /70 → 100 Bells/, /Minivýzva/, /Denní výzva : Splň výzvu 6\/7/, /Liga Silver · 812 bodů · do ligy Gold chybí 223/])
+      if (!re.test(t)) throw new Error(re + ' :: ' + t.slice(0, 700));
+    if (/Příběh/.test(t)) throw new Error('příběhový úkol v přehledu události');
+    return errors;
+  },
+  async 'Obchod: co lze koupit, zamčené sloty, odměna GBG'() {
+    const { pg, errors } = await page([startup(), msg('ResourceService.getPlayerResources', { resources: { gbg_coins: 100 } }),
+      msg('ItemStoreService.getStore', { id: 'gbg', refresh: { refreshAt: 9e9 }, unlockConditionsProgress: [{ type: 'resource_spend', subtype: 'gbg_coins', amount: 50 }], slots: [
+        { slotId: 1, reward: { name: 'Fragment A', amount: 5 }, baseCost: { resources: { gbg_coins: 30 } }, purchaseLimit: { maxPurchases: 10, remainingPurchases: 10 } },
+        { slotId: 2, reward: { name: 'Budova B' }, baseCost: { resources: { gbg_coins: 150 } } },
+        { slotId: 3, reward: { name: 'Zamčené C' }, baseCost: { resources: { gbg_coins: 10 } }, unlockConditions: [{ type: 'resource_spend', resourcesVO: { resources: { gbg_coins: 200 } } }] }] })]);
+    const r = await pg.evaluate(() => {
+      S.gbg = { storeId: 'gbg', currentParticipantId: 7, battlegroundParticipants: [{ participantId: 7, victoryPoints: 900 }, { participantId: 8, victoryPoints: 1000 }] };
+      S.gbgLb = [{ rank: 2, reward: { playerRewards: [{ type: 'resource', subType: 'gbg_coins', amount: 60 }] } }];
+      return viewShop().replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
+    });
+    for (const re of [/5× Fragment A 30 gbg_coins 3 \(5\) 10 ✓/, /Budova B 150 gbg_coins 0 \(1\) jen s odměnou GBG/, /Zamčené C .*🔒 utratit gbg_coins 50\/200/, /gbg_coins: 100 \+60/])
+      if (!re.test(r)) throw new Error(re + ' :: ' + r.slice(0, 800));
+    return errors;
+  },
   async 'Nová verze: odznak u ℹ️ a odkaz ke stažení'() {
     const { pg, errors } = await page([startup()]);
     const none = await pg.evaluate(() => document.querySelector('#foe-reader-host').shadowRoot.querySelector('[data-ico="about"] .bdg'));

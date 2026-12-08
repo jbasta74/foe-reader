@@ -79,7 +79,7 @@ function mount() {
     td.ng.ok{background:#d6efc7}td.ng.wp{background:#fbe3b4}td.ng.nn{background:#e6e0d6;color:#7a6f60}
     .fbtn.arc{border-color:#b5651d;color:#8a4a12;font-weight:700}
     .fbtn.arc.on{background:#b5651d;color:#fff;border-color:#b5651d}
-    tr.safe td{background:#d6efc7} tr.short td{background:#fde9cf} tr.loss td{background:#f8dcd6} tr.taken td{color:#8a7a60;background:#eee6d6}
+    tr.safe td{background:#d6efc7} tr.short td{background:#fde9cf} tr.resv td{background:#e3ecf8} .resb{border:0;background:none;cursor:pointer;padding:0 2px;font-size:12px;opacity:.55} .resb.on{opacity:1} tr.loss td{background:#f8dcd6} tr.taken td{color:#8a7a60;background:#eee6d6}
     .ok{color:#2e7d32}
     tr.tot td{border-top:1px solid #c9b48c;font-weight:600}
     table.op td,table.op th{padding:2px 4px;white-space:nowrap}
@@ -163,6 +163,8 @@ function onUiClick(ev) {
     if (spr) { statProd = spr.dataset.statprod; render(); return; }
     const fnd = ev.target.closest('[data-find]');
     if (fnd) { findInCity(fnd.dataset.find); return; }
+    const gmd = ev.target.closest('[data-gbmode]');
+    if (gmd) { gbPlan.mode = gmd.dataset.gbmode; render(); return; }
     const gt = ev.target.closest('[data-goto]');
     if (gt) { const id = gt.dataset.goto; if (cfg.uiBar) openTabWin(id); else { tab = id; render(); } return; }
     const r = ev.target.closest('tr[data-key]');
@@ -208,7 +210,7 @@ function onUiClick(ev) {
     if (ev.target.closest('[data-act="systest"]')) sysSend({ type: 'notify', title: 'FoE Reader', message: 'Zkušební oznámení – takhle bude vypadat upozornění na sledovanou provincii.' });
     if (ev.target.closest('[data-act="testsound"]')) { ensureAudio(); const was = cfg.sound; cfg.sound = true; beep(true); cfg.sound = was; }
     const ra = ev.target.closest('[data-rate]');
-    if (ra) { const a = ra.dataset.rate; if (a === 'sort') rateSel.asc = !rateSel.asc; else { rateSel.settings = a === 'settings'; rateSel.inv = a === 'inv'; } render(); return; }
+    if (ra) { const a = ra.dataset.rate; if (a === 'sort') rateSel.asc = !rateSel.asc; else { rateSel.settings = a === 'settings'; rateSel.inv = a === 'inv'; rateSel.gbl = a === 'gbl'; } render(); return; }
     const rs = ev.target.closest('[data-rsort]');
     if (rs) { const k = rs.dataset.rsort; if (rateSel.sort === k) rateSel.desc = !rateSel.desc; else { rateSel.sort = k; rateSel.desc = k !== 'name'; } render(); return; }
     const rz = ev.target.closest('[data-ratesize]');
@@ -237,6 +239,8 @@ function onUiClick(ev) {
     if (mmo) { mapMode = mmo.dataset.mapmode; render(); renderMapWin(); return; }
     const mf = ev.target.closest('[data-mapfit]');
     if (mf) { mapFit = mapFit === mf.dataset.mapfit ? null : mf.dataset.mapfit; render(); renderMapWin(); return; }
+    const rb = ev.target.closest('[data-gbres]');
+    if (rb) { const e = S.entities.get(+rb.dataset.ent); if (e) gbResToggle(e, +rb.dataset.gbres); render(); renderCalcWin(); return; }
     const fb = ev.target.closest('[data-factor]');
     if (fb) { cfg.arcFactor = fb.dataset.factor === 'arc' ? 'arc' : +fb.dataset.factor; saveCfg(); render(); renderCalcWin(); return; }
     const cp = ev.target.closest('[data-act="copy"]');
@@ -287,12 +291,16 @@ function onUiChange(ev) {
   if (pn) { setProvName(+pn.dataset.prov, pn.value); render(); }
   const bc = ev.target.closest('[data-input="bonusCode"]');
   if (bc) { bonusCode = bc.value; bonusUnlock(bonusCode).then((ok) => { if (ok) { bonusCode = ''; bonusMsg = ''; tab = 'stat'; render(); } }); }
+  const so = ev.target.closest('[data-shopopt]');
+  if (so) { shopSel[so.dataset.shopopt] = so.checked; render(); }
   const ro = ev.target.closest('[data-rateopt]');
   if (ro) { rateSel[ro.dataset.rateopt] = ro.checked; render(); }
   const ry = ev.target.closest('[data-rateyear]');
   if (ry) { rateSel.maxYear = +ry.value || 0; render(); }
   const gp = ev.target.closest('[data-gbplan]');
-  if (gp) { gbPlan = { id: +gp.value, from: null, to: null }; render(); }
+  if (gp) { gbPlan = { ...gbPlan, id: +gp.value, from: null, to: null }; render(); }
+  const gn = ev.target.closest('[data-gbn]');
+  if (gn) { gbPlan.n = +gn.value; render(); }
   const gtg = ev.target.closest('[data-gbtarget]');
   if (gtg) { gbPlan.to = +gtg.value; render(); }
   const gfr = ev.target.closest('[data-gbfrom]');
@@ -301,6 +309,8 @@ function onUiChange(ev) {
   if (mkg) { mkGood = mkg.value; render(); }
   const ptq = ev.target.closest('[data-input="ptQ"]');
   if (ptq) { ptSel.q = ptq.value; render(); }
+  const shq = ev.target.closest('[data-input="shopQ"]');
+  if (shq) { shopSel.q = shq.value; render(); }
   const rq = ev.target.closest('[data-input="rateQ"]');
   if (rq) { rateSel.q = rq.value; render(); }
   const rw = ev.target.closest('[data-ratew]');
@@ -648,7 +658,7 @@ function render() {
 
 let lastInputAt = 0;
 // Vyhledávací pole filtrují hned při psaní (dřív se čekalo na Enter a okno záložky se pak vůbec nepřekreslilo).
-const LIVE_INPUTS = ['rateQ', 'ptQ', 'statFilter'];
+const LIVE_INPUTS = ['rateQ', 'ptQ', 'statFilter', 'shopQ'];
 function onUiInput(ev) {
   const el = ev.target.closest?.('[data-input]');
   if (el && LIVE_INPUTS.includes(el.dataset.input)) { lastInputAt = 0; onUiChange(ev); return; }

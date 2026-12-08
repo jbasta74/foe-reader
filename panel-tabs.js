@@ -547,3 +547,58 @@ function dayWatch() {
   // chvíli počkat, ať stihnou dorazit další data (hospody, příhody, časovače)
   setTimeout(() => { if (cfg.uiBar) openTabWin('den'); else { tab = 'den'; open = true; render(); } }, 3000);
 }
+
+// ===================== Obchod (předměty) =====================
+// Pomocník k obchodu, který máte ve hře otevřený: co si můžete dovolit, kolik kusů, co je zamčené a čím se odemkne.
+// U obchodu GBG se k měně připočte odměna za současné umístění cechu (z žebříčku GBG). Nic se nekupuje – jen čte.
+let shopSel = { q: '', afford: false };
+function storeNeeds(slot) {
+  const out = [];
+  for (const c of slot.unlockConditions || []) {
+    if (c.type === 'resource_spend') for (const [r, a] of Object.entries(c.resourcesVO?.resources || {})) { if (r !== '__class__') out.push({ have: S.store.prog[`${c.type}#${r}`] || 0, need: a, label: `utratit ${resLabel(r)}` }); }
+    else if (c.type === 'grand_prize_progress') out.push({ have: S.store.prog[`${c.type}#${c.context}`] || 0, need: c.amount || 0, label: 'postup hlavní ceny' });
+    else if (c.type === 'rarity') { const r = c.rarityPurchase?.rarity?.value; out.push({ have: S.store.prog[`${c.type}#${r}`] || 0, need: c.rarityPurchase?.amount || 0, label: `koupit předměty (${r})` }); }
+  }
+  return out;
+}
+function gbgShopBonus() {
+  const g = S.gbg;
+  if (!g || !S.store || g.storeId == null || g.storeId !== S.store.id) return null;
+  const parts = (g.battlegroundParticipants || []).slice().sort((a, b) => (b.victoryPoints || 0) - (a.victoryPoints || 0));
+  const me = gbgMe(), rank = parts.findIndex((p) => p.participantId === me) + 1;
+  const e = rank ? (S.gbgLb || []).find((x) => x.rank === rank) : null;
+  const bonus = {};
+  for (const r of e?.reward?.playerRewards || []) if (r.type === 'resource' && r.subType) bonus[r.subType] = (bonus[r.subType] || 0) + (r.amount || 0);
+  return { rank, bonus, known: !!e };
+}
+function viewShop() {
+  const st = S.store;
+  if (!st) return '<p class="muted">Otevřete ve hře obchod (události, GBG, antikvář…) – pomocník ukáže, co si můžete dovolit a co je zamčené. Nic nekupuje.</p>';
+  const meta = S.storeMeta?.get(st.id);
+  const disc = st.refreshAt && st.refreshAt - nowServer() < 86400;
+  const gb = gbgShopBonus();
+  const stock = (r) => (S.resources[r] || 0);
+  const cost = (sl, a) => Math.ceil(a * (1 - (disc ? sl.discount || 0 : 0)));
+  const cur = [...new Set(st.slots.flatMap((sl) => Object.keys(sl.baseCost?.resources || {}).filter((k) => k !== '__class__')))];
+  const q = normTxt(shopSel.q);
+  const rows = st.slots.map((sl) => {
+    const rw = sl.reward || {};
+    const costs = Object.entries(sl.baseCost?.resources || {}).filter(([k]) => k !== '__class__').map(([k, a]) => [k, cost(sl, a)]);
+    const left = sl.purchaseLimit ? sl.purchaseLimit.remainingPurchases || 0 : Infinity;
+    const needs = storeNeeds(sl), locked = needs.some((n) => n.have < n.need), sold = !!(sl.purchaseLimit?.maxPurchases && !left);
+    const can = costs.length ? Math.min(left, ...costs.map(([k, a]) => (a > 0 ? Math.floor(stock(k) / a) : Infinity))) : 0;
+    const canB = gb?.known ? Math.min(left, ...costs.map(([k, a]) => (a > 0 ? Math.floor((stock(k) + (gb.bonus[k] || 0)) / a) : Infinity))) : can;
+    return { sl, rw, costs, left, needs, locked, sold, can, canB, name: `${rw.amount > 1 ? fmt(rw.amount) + '× ' : ''}${rw.name || rw.id || '?'}` };
+  }).filter((r) => (!q || normTxt(r.name).includes(q)) && (!shopSel.afford || (!r.locked && !r.sold && r.canB > 0)));
+  let h = `<p><b>${esc(meta?.name || meta?.title || st.id || 'Obchod')}</b>${st.refreshAt ? ` · obnoví se za ${durLong(st.refreshAt - nowServer())}` : ''}${disc ? ' · <span class="ok">slevy platí</span>' : ''}</p>
+    <p>${cur.map((k) => `${esc(resLabel(k))}: <b>${fmt(stock(k))}</b>${gb?.known && gb.bonus[k] ? ` <span class="ok" title="Odměna za umístění cechu v GBG: ${gb.rank}.">+${fmt(gb.bonus[k])}</span>` : ''}`).join(' · ')}</p>
+    ${gb && !gb.known ? '<p class="muted">Obchod GBG: otevřete ve hře žebříček GBG – připočte se odměna za současné umístění cechu.</p>' : ''}
+    <div class="cfg"><input type="text" data-input="shopQ" value="${esc(shopSel.q)}" placeholder="Hledat předmět" style="width:180px"> <label><input type="checkbox" data-shopopt="afford" ${shopSel.afford ? 'checked' : ''}> jen co si můžu dovolit</label></div>
+    <table><thead><tr><th>Předmět</th><th>Cena</th><th class="num" title="Kolik kusů si můžete koupit z toho, co máte">Lze koupit</th><th class="num">Zbývá nákupů</th><th>Stav</th></tr></thead><tbody>${rows.map((r) =>
+      `<tr class="${r.sold ? 'muted' : r.locked ? '' : r.can > 0 ? 'safe' : r.canB > 0 ? 'short' : ''}"><td>${esc(r.name)}</td><td>${r.costs.map(([k, a]) => `${fmt(a)} ${esc(resLabel(k))}`).join(' + ')}${disc && r.sl.discount ? ` <span class="ok">−${Math.round(r.sl.discount * 100)} %</span>` : ''}</td>
+        <td class="num">${r.sold || r.locked ? '' : r.can === Infinity ? '∞' : `<b>${fmt(r.can)}</b>${r.canB > r.can ? ` <span class="ok" title="s odměnou za umístění v GBG">(${r.canB === Infinity ? '∞' : fmt(r.canB)})</span>` : ''}`}</td>
+        <td class="num">${r.left === Infinity ? '' : fmt(r.left)}</td>
+        <td>${r.sold ? 'vyprodáno' : r.locked ? `🔒 ${r.needs.filter((n) => n.have < n.need).map((n) => `${esc(n.label)} ${fmt(n.have)}/${fmt(n.need)}`).join(', ')}` : r.can > 0 ? '✓' : r.canB > 0 ? 'jen s odměnou GBG' : 'málo měny'}</td></tr>`).join('')}</tbody></table>
+    <p class="muted">Zeleně si můžete koupit hned, oranžově až s odměnou za umístění v GBG. Ceny se slevou, jen když se obchod obnoví do 24 h (jako ve hře).</p>`;
+  return h;
+}

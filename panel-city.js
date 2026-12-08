@@ -111,12 +111,66 @@ function unlockLabel(k) {
 }
 // Krátký zápis velkých čísel (2,7 mil.)
 const fmtShort = (v) => (v >= 1e9 ? `${dec((v / 1e9).toFixed(2))} mld.` : v >= 1e6 ? `${dec((v / 1e6).toFixed(2))} mil.` : fmt(v));
+// Zboží na odemčení dalších úrovní všech VB: potřeba podle věků × sklad, denní produkce a nejlepší budova z inventáře.
+function viewGbGoods(gbs) {
+  const n = gbPlan.n || 5;
+  const need = {}, who = {};
+  let unknown = 0;
+  for (const e of gbs) {
+    const cid = e.cityentity_id;
+    if (!gbM(cid)?.rework) continue;
+    const unlocked = Math.max(e.level || 0, e.max_level ?? S.gbInfo.get(cid)?.max_level ?? 0), maxL = gbMaxLevel(cid);
+    for (let L = unlocked + 1; L <= Math.min(unlocked + n, maxL === Infinity ? 1e6 : maxL); L++) {
+      const uc = gbUnlockCosts(cid, L);
+      if (!uc) { unknown++; continue; }
+      for (const [k, v] of Object.entries(uc)) {
+        if (!S.goodsEra.has(k)) continue;
+        need[k] = (need[k] || 0) + v;
+        (who[k] ||= new Set()).add(entName(cid));
+      }
+    }
+  }
+  const me = ERAS.indexOf(S.player?.era);
+  const byEra = {};
+  for (const [g, v] of Object.entries(need)) (byEra[S.goodsEra.get(g)] ||= []).push([g, v]);
+  const eras = Object.keys(byEra).sort((a, b) => ERAS.indexOf(b) - ERAS.indexOf(a));
+  const day = (() => { try { return dailyOverview().tot; } catch { return {}; } })();
+  const inv = (() => { try { return ratedInventory().list; } catch { return []; } })();
+  const REL = { '-1': ['g_prev', 'předchozí věk'], 0: ['g_cur', 'váš věk'], 1: ['g_next', 'následující věk'] };
+  let h = `<div class="cfg"><div>Zboží na odemčení dalších <select data-gbn>${[1, 3, 5, 10, 20].map((x) => `<option ${x === n ? 'selected' : ''}>${x}</option>`).join('')}</select> úrovní všech vašich VB</div>
+    <div class="muted">Sčítá cenu odemčení (📦 zboží budovy) od první neodemčené úrovně každé VB. Zboží se počítá podle skutečného věku; produkce na den je z Přehledu produkce.</div></div>`;
+  if (!eras.length) return h + `<p class="muted">${unknown ? 'Cena odemčení zatím není známá – přijde s metadaty hry (obnovte hru).' : 'Žádné zboží potřeba není (všechny VB jsou na nejvyšší úrovni nebo odemčení zboží nepotřebuje).'}</p>`;
+  let totalMiss = 0;
+  for (const era of eras) {
+    const list = byEra[era].sort((a, b) => b[1] - a[1]);
+    const miss = list.reduce((a, [g, v]) => a + Math.max(0, v - (S.resources[g] || 0)), 0);
+    totalMiss += miss;
+    const perDay = Math.round(day['ge:' + era] || 0);
+    const rel = REL[ERAS.indexOf(era) - me];
+    const best = rel ? inv.filter((b) => (b.v[rel[0]] || 0) > 0).sort((a, b) => b.v[rel[0]] / b.tiles - a.v[rel[0]] / a.tiles).slice(0, 3) : [];
+    h += `<h4>${esc(ERA[era] || era)}${rel ? ` <span class="muted">(${rel[1]})</span>` : ''} – chybí <span class="${miss ? 'hi' : 'ok'}">${miss ? fmt(miss) : '✓'}</span>${perDay ? ` · produkce ${fmt(perDay)}/den${miss ? ` → ~${fmt(Math.ceil(miss / perDay))} dní` : ''}` : ''}</h4>
+      <table><thead><tr><th>Zboží</th><th class="num">Potřeba</th><th class="num">Máte</th><th class="num">Chybí</th><th>Pro VB</th></tr></thead><tbody>${list.map(([g, v]) => {
+        const have = S.resources[g] || 0, m = Math.max(0, v - have);
+        return `<tr class="${m ? '' : 'muted'}"><td>${goodIcon(g, 18)} ${esc(resLabel(g))}</td><td class="num">${fmt(v)}</td><td class="num">${fmt(have)}</td><td class="num">${m ? `<b class="hi">${fmt(m)}</b>` : '<span class="ok">✓</span>'}</td><td class="muted">${esc([...who[g]].join(', '))}</td></tr>`;
+      }).join('')}</tbody></table>`;
+    if (miss && rel) h += best.length ? `<p class="muted">🎁 Z inventáře nejvíc zboží tohoto věku na pole: ${best.map((b) => `<b>${findLink(esc(b.name), b.id)}</b> ${b.n > 1 ? `(${b.n}×) ` : ''}${fmt(Math.round(b.v[rel[0]]))}/den, ${dec((b.v[rel[0]] / b.tiles).toFixed(1))}/pole`).join(' · ')}</p>`
+      : '<p class="muted">V inventáři není budova, která by vyráběla zboží tohoto věku.</p>';
+    else if (miss) h += '<p class="muted">Zboží tohoto věku budovy z inventáře ve vašem věku nevyrobí – zbývá trh, cech nebo události.</p>';
+  }
+  if (unknown) h += `<p class="muted">Cena odemčení zatím není známá u úrovní: ${unknown}.</p>`;
+  return h;
+}
 function viewGbLevels() {
   const gbs = [...S.entities.values()].filter((e) => e.type === 'greatbuilding' && (e.player_id == null || e.player_id === myId()))
     .sort((a, b) => entName(a.cityentity_id).localeCompare(entName(b.cityentity_id)));
   if (!gbs.length) return '<p class="muted">Načtěte hru (F5) – seznam vašich VB přichází při načtení.</p>';
+  const modeBtns = `<div style="margin-bottom:4px"><button class="fbtn ${gbPlan.mode !== 'goods' ? 'on' : ''}" data-gbmode="one">Jedna budova</button><button class="fbtn ${gbPlan.mode === 'goods' ? 'on' : ''}" data-gbmode="goods">📦 Zboží všech VB</button></div>`;
+  if (gbPlan.mode === 'goods') return modeBtns + viewGbGoods(gbs);
+  return modeBtns + viewGbLevel1(gbs);
+}
+function viewGbLevel1(gbs) {
   let e = gbs.find((x) => x.id === gbPlan.id);
-  if (!e) { e = gbs.slice().sort((a, b) => (b.level || 0) - (a.level || 0))[0]; gbPlan = { id: e.id, from: null, to: null }; }
+  if (!e) { e = gbs.slice().sort((a, b) => (b.level || 0) - (a.level || 0))[0]; gbPlan = { ...gbPlan, id: e.id, from: null, to: null }; }
   const cid = e.cityentity_id, lvl = e.level || 0, rework = !!gbM(cid)?.rework, maxL = gbMaxLevel(cid);
   const unlocked = Math.max(lvl, e.max_level ?? S.gbInfo.get(cid)?.max_level ?? 0);
   const from = Math.max(0, Math.min(gbPlan.from ?? lvl, maxL === Infinity ? 1e6 : maxL - 1));
@@ -870,6 +924,8 @@ function openCalcWin() {
   if (winCollapsed('calc')) winSetCollapsed(h, 'calc', chead, true, 160);
   r.getElementById('auto').addEventListener('change', (ev) => { cfg.gbCalcPopup = ev.target.checked; saveCfg(); render(); });
   r.addEventListener('click', (ev) => {
+    const rb = ev.target.closest('[data-gbres]');
+    if (rb) { const e = S.entities.get(+rb.dataset.ent); if (e) gbResToggle(e, +rb.dataset.gbres); renderCalcWin(); render(); return; }
     const fb = ev.target.closest('[data-factor]');
     if (fb) { cfg.arcFactor = fb.dataset.factor === 'arc' ? 'arc' : +fb.dataset.factor; saveCfg(); renderCalcWin(); render(); return; }
     const cp = ev.target.closest('[data-act="copy"]');

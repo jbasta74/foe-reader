@@ -184,6 +184,7 @@ const H = {
   'GreatBuildingsService.getConstructionRanking'(d) {
     // pořadí zpracuje genericScan podle __class__ (GreatBuildingRankingRow)
   },
+  'GreatBuildingsService.getContributions'(d) { if (Array.isArray(d)) invFromContributions(d); },
   'GreatBuildingsService.getOtherPlayerOverview'(d) {
     if (Array.isArray(d)) S.otherGBs = { list: d, time: Date.now() };
   },
@@ -237,6 +238,24 @@ const H = {
     guildPut(d.map((r) => ({ pid: r.player?.player_id, name: r.player?.name, geP: r.expeditionPoints || 0, geE: r.solvedEncounters || 0, geT: r.currentTrial || 0, geW: S.geWeek || null })));
   },
   // ---- Quantum Pass (pass QI): náhled = další odměna a body v aktuálním stupni (chodí s každou akcí v QI), přehled = všechny stupně ----
+  // Obchody s předměty (události, GBG, antikvář …): sloty, ceny a postup odemčení – jen čtené.
+  'ItemStoreService.getStore'(d) { if (Array.isArray(d?.slots)) S.store = { id: d.id, slots: d.slots, refreshAt: d.refresh?.refreshAt || null, prog: storeProg({}, d.unlockConditionsProgress), t: Date.now() }; },
+  'ItemStoreService.refreshStore'(d) { if (Array.isArray(d?.slots)) S.store = { ...(S.store || {}), id: d.id, slots: d.slots, refreshAt: d.refresh?.refreshAt || S.store?.refreshAt || null, prog: storeProg(S.store?.prog || {}, d.unlockConditionsProgress), t: Date.now() }; },
+  'ItemStoreService.purchaseSlot'(d) { const sl = d?.slot, a = S.store?.slots; if (sl && a) { const i = a.findIndex((x) => x.slotId === sl.slotId); if (i >= 0) a[i] = sl; } },
+  'ItemStoreService.updateUnlockConditions'(d) { for (const sh of Array.isArray(d) ? d : []) if (S.store && sh?.id === S.store.id) for (const c of sh.unlockConditionsProgress || []) { const k = `${c.type}#${c.subtype || c.context}`; S.store.prog[k] = (S.store.prog[k] || 0) + (c.amount || 0); } },
+  'ItemStoreService.getConfigs'(d) { if (Array.isArray(d)) S.storeMeta = new Map(d.map((x) => [x.id, x])); },
+  // Žebříček GBG: odměny hráčů podle umístění (pro obchod GBG)
+  'GuildBattlegroundService.getLeaderboard'(d) { if (Array.isArray(d)) S.gbgLb = d; },
+  // Úkoly (questy) – úplný seznam při načtení, přes WebSocket i jednotlivé změny.
+  'QuestService.getUpdates'(d) {
+    if (!Array.isArray(d)) return;
+    if (d.length >= 5 || !S.quests) S.quests = new Map();
+    for (const q of d) if (q?.id != null) S.quests.set(q.id, q);
+  },
+  'QuestService.getQuestCategoryTimes'(d) { if (Array.isArray(d?.activeQuestCategoryTimes)) S.questTimes = d.activeQuestCategoryTimes; },
+  'ChallengeService.getActiveChallenges'(d) { if (Array.isArray(d)) S.challenges = d; },
+  'LeagueService.getRank'(d) { if (d?.leagueName) S.league = { ...(S.league || {}), rank: d }; },
+  'LeagueService.getOverview'(d) { if (Array.isArray(d?.leagueData)) S.league = { ...(S.league || {}), data: d.leagueData }; },
   'EventPassService.getPreview'(d) { qiPassPreview(d); if (d?.context && !/guild_raids/.test(d.context)) (S.evPrev ||= {})[d.context] = { ...d, t: Date.now() }; },
   'EventPassService.getOverview'(d) {
     if (!/guild_raids/.test(d?.context || '')) return;
@@ -420,13 +439,18 @@ function genericScan(d) {
         return;
       }
       S.gbRanking = { rankings: rows, building, ownerName: ownerRow?.player?.name, time: Date.now() };
+      try { invFromRanking(rows, building); } catch (e) { console.warn('[FoE Reader] investice', e); }
       gbOpened('foreign');
       // Promítnout vlastní vklad a místo i do přehledu VB hráče.
       const me = rows.find((r) => r.player?.is_self || r.player?.player_id === myId());
       const row = S.foreignGB && S.otherGBs?.list?.find((g) => g.entity_id === S.foreignGB.id);
       if (me && row) { row.rank = me.rank; row.forge_points = me.forge_points; }
     }
-    else if (cls === 'GreatBuildingContributionRow') S.otherGBs = { list: rows, time: Date.now() };
+    else if (cls === 'GreatBuildingContributionRow') {
+      // přehled VB jednoho hráče (getOtherPlayerOverview) × moje investice napříč hráči (getContributions)
+      if (new Set(rows.map((r) => r.player?.player_id)).size > 1) { /* getContributions – zpracuje vlastní handler */ }
+      else S.otherGBs = { list: rows, time: Date.now() };
+    }
   }
   if (!arr) return;
   for (const x of arr) {
@@ -435,6 +459,7 @@ function genericScan(d) {
     if (x.player_id != null && myId() != null && x.player_id !== myId()) {
       if (x.type === 'greatbuilding') {
         S.foreignGB = x; S.foreignGBAt = Date.now();
+        try { invTouch(x); } catch { /* ignore */ }
         const row = S.otherGBs?.list?.find((g) => g.entity_id === x.id);
         if (row && x.state?.invested_forge_points != null) {
           row.current_progress = x.state.invested_forge_points;
@@ -555,7 +580,9 @@ function playerEvent(e, live) {
     expiredBuf.push(e);
     clearTimeout(expiredTimer);
     expiredTimer = setTimeout(flushExpired, 4000);
-  } else if (e.type === 'great_building_contribution' && cfg.gbContribOn && live) {
+  }
+  if (e.type === 'great_building_contribution') { try { invLevelUp(e, live); } catch (er) { console.warn('[FoE Reader] investice', er); } }
+  if (e.type === 'great_building_contribution' && cfg.gbContribOn && live) {
     alert('gb', `VB ${e.great_building_name || ''} hráče ${who} dosáhla úr. ${e.level != null ? e.level : '?'}${e.rank ? ` – máte ${e.rank}. místo a odměnu za příspěvek` : ''}.`, false, true);
   }
 }
@@ -595,7 +622,7 @@ function handleRequest(r) {
     if (id != null) { S.entities.delete(id); for (const g of Object.values(S.gridMap || {})) g?.entities?.delete?.(id); S.mapRev = (S.mapRev || 0) + 1; scheduleRender(); }
   }
   if (r?.requestClass === 'ResearchService' && r.requestMethod === 'chooseBranch' && typeof r.requestData?.[0] === 'string') S.research.chosen.add(r.requestData[0]);
-  if (r?.requestClass === 'GreatBuildingsService' && r.requestMethod === 'getConstruction' && Array.isArray(r.requestData)) {
+  if (r?.requestClass === 'GreatBuildingsService' && ['getConstruction', 'contributeForgePoints'].includes(r.requestMethod) && Array.isArray(r.requestData)) {
     S.gbReq = { entityId: r.requestData[0], playerId: r.requestData[1], time: Date.now() };
   }
 }
@@ -639,6 +666,9 @@ function handleMetadata(m) {
     // VB po přepracování prestiže: má stupňové bonusy (bonuses), nejvyšší stupeň a zboží, ve kterém platí odemčení úrovní
     if (o.id && /^X_/.test(o.id) && (Array.isArray(o.bonuses) || o.maxTier)) {
       const cost = o.requirements?.cost?.resources || {};
+      // bonusy po úrovních (valuesMap: úroveň → hodnota) pro Rating VB na vyšších úrovních (struktura jako ve FoE Helperu)
+      const lb = Array.isArray(o.bonuses) ? o.bonuses.flatMap((t) => t?.bonuses || []).filter((b) => b?.type && b.valuesMap) : [];
+      if (lb.length) (S.gbLvlBonus ||= new Map()).set(o.id, lb);
       (S.gbMeta ||= new Map()).set(o.id, { rework: Array.isArray(o.bonuses) && o.bonuses.length > 0, maxTier: o.maxTier?.value || o.maxTier || 'copper',
         goods: Object.entries(cost).filter(([k, v]) => v > 0 && !['money', 'supplies', 'population', 'premium', 'medals', 'strategy_points', '__class__'].includes(k)).map(([k]) => k) });
     }
@@ -910,6 +940,7 @@ function newMessage(d) {
 function messageRead(convId) { clearTimeout(msgPending.get(convId)); msgPending.delete(convId); }
 
 // --- GBG: změna provincie (přes WebSocket) ---
+const storeProg = (o, list) => { for (const c of list || []) o[`${c.type}#${c.subtype || c.context}`] = c.amount || 0; return o; };
 function gbgMe() { return S.gbg?.currentParticipantId ?? S.gbg?.currentPlayerParticipantId; }
 function clanName(id) { return S.gbg?.battlegroundParticipants?.find((p) => p.participantId === id)?.clan?.name || `#${id}`; }
 // Historie přírůstků postupu: [{t, id, pid, d}] za posledních 15 minut.

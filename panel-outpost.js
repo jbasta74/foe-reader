@@ -385,9 +385,51 @@ function presentsHtml() {
     <table><thead><tr><th>Co je ještě v dárcích</th><th class="num">Kusů</th></tr></thead><tbody>${[...grp].map(([k, g]) =>
       `<tr><td>${g.r?.isHighlighted ? '<b>' : ''}${esc(k)}${g.r?.isHighlighted ? '</b>' : ''}${g.vis ? ' <span class="muted" title="Odkryté (viditelné)">👁</span>' : ''}</td><td class="num">${fmt(g.n)}</td></tr>`).join('')}</tbody></table>`;
 }
+// Přehled události: linka úkolů (počítadla), minivýzva, denní výzva, liga a měny události – vše z dat, která hra posílá.
+const qProg = (q) => (q.successConditions || []).map((c) => [c.currentProgress || 0, c.maxProgress || 0, c.description || '']);
+const qReward = (q) => (q.genericRewards || []).map((r) => r.name).filter(Boolean).join(', ');
+function evOverviewHtml() {
+  const qs = [...(S.quests?.values() || [])].filter((q) => q.state !== 'closed' && q.state !== 'collected');
+  const now = nowServer();
+  let h = '';
+  const counters = (cat) => qs.filter((q) => q.category === cat && /_counter$/.test(q.type || '')).sort((a, b) => (qProg(a)[0]?.[1] || 0) - (qProg(b)[0]?.[1] || 0));
+  const line = (cat) => qs.filter((q) => q.category === cat && !/_(counter|waiting)$/.test(q.type || ''));
+  const waiting = (cat) => qs.some((q) => q.category === cat && /_waiting$/.test(q.type || ''));
+  const endOf = (cat) => S.questTimes?.find((t) => t.questCategory === cat)?.questCategoryEndTime;
+  const block = (cat, title) => {
+    const cs = counters(cat), ln = line(cat);
+    if (!cs.length && !ln.length && !waiting(cat)) return '';
+    const end = endOf(cat);
+    let b = `<h4>${title}${end && end > now ? ` <span class="muted">– končí za ${durLong(end - now)}</span>` : ''}</h4>`;
+    for (const q of ln) b += `<p><b>${esc(q.title || '')}</b>: ${qProg(q).map(([c, m, d]) => `${esc(d)} <b>${fmt(c)}/${fmt(m)}</b>`).join(' · ')}${qReward(q) ? ` <span class="muted">→ ${esc(qReward(q))}</span>` : ''}</p>`;
+    if (!ln.length && waiting(cat)) b += '<p class="muted">Další úkol se odemkne později.</p>';
+    if (cs.length) {
+      const [c, m] = qProg(cs[0])[0] || [0, 0];
+      b += `<p>Splněno úkolů <b>${fmt(c)}</b> · další odměna za ${fmt(m)} (chybí ${fmt(Math.max(0, m - c))}): ${esc(qReward(cs[0]))}</p>`;
+      if (cs.length > 1) b += `<p class="muted">Dál: ${cs.slice(1).map((q) => `${fmt(qProg(q)[0]?.[1] || 0)} → ${esc(qReward(q))}`).join(' · ')}</p>`;
+    }
+    return b;
+  };
+  h += block('events', '📜 Úkoly události') + block('miniChallenge', '🏁 Minivýzva');
+  for (const c of S.challenges || []) {
+    const t = (c.tasks || []).map((x) => `${esc(x.description || '')} <b>${fmt(x.currentProgress || 0)}/${fmt(x.maxProgress || 0)}</b>`).join(' · ');
+    if (t) h += `<p>🎯 <b>${esc(c.title || 'Výzva')}</b>: ${t}${(c.rewards || []).length ? ` <span class="muted">→ ${esc(c.rewards.map((r) => r.name).join(', '))}</span>` : ''}</p>`;
+  }
+  const lg = S.league;
+  if (lg?.rank) {
+    const data = lg.data || [], i = data.findIndex((x) => x.name === lg.rank.leagueName), next = i >= 0 ? data[i + 1] : null;
+    h += `<p>🏆 Liga <b>${esc(lg.rank.leagueName)}</b> · ${fmt(lg.rank.points || 0)} bodů${next?.pointsMin != null ? ` · do ligy ${esc(next.name)} chybí <b>${fmt(Math.max(0, next.pointsMin - (lg.rank.points || 0)))}</b>` : ''}</p>`;
+  }
+  // měny události: zdroje z odměn úkolů události, které máte ve skladu
+  const cur = new Map();
+  for (const q of [...(S.quests?.values() || [])]) if (q.category === 'events' || q.category === 'miniChallenge') for (const r of q.genericRewards || []) if (r.type === 'resource' && r.subType && S.resources[r.subType] != null) cur.set(r.subType, (r.name || '').replace(/^[\d\s.,]+/, ''));
+  if (cur.size) h += `<p>💰 ${[...cur].map(([id, n]) => `${esc(n || resLabel(id))}: <b>${fmt(S.resources[id])}</b>`).join(' · ')}</p>`;
+  return h;
+}
 function viewEvent() {
+  const ov = evOverviewHtml();
   const ctxs = Object.keys(S.evPrev || {});
   const html = (S.wheel ? evPassHtml('halloween_event') + wheelHtml() : '') + (S.presents ? evPassHtml(S.presents.context) + presentsHtml() : '')
     + (!S.wheel && !S.presents ? ctxs.map(evPassHtml).join('') : '');
-  return html || '<p class="muted">Otevřete ve hře událost a její hru (kolo štěstí, dárky…) – pomocník ukáže, co v ní zbývá a co se vyplatí.</p>';
+  return ov + (html || '<p class="muted">Otevřete ve hře událost a její hru (kolo štěstí, dárky…) – pomocník ukáže, co v ní zbývá a co se vyplatí.</p>');
 }

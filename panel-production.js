@@ -585,6 +585,80 @@ function swapSuggestions(b, city) {
   for (const r of res) { const k = r.parts.map((x) => x.name).sort().join('+'); if (!uniq.has(k) || uniq.get(k).gain < r.gain) uniq.set(k, r); }
   return [...uniq.values()].filter((r) => r.gain > 0).sort((a, c) => c.gain - a.gain).slice(0, 3);
 }
+// ---------- Rating Velkých budov na vyšších úrovních ----------
+// Hodnoty VB na úrovni L podle bonusů z metadat (valuesMap). Produkce se přepočítá poměrem bonusu na úrovni L k současnému
+// (jako FoE Helper); pasivní bonusy armády se přičtou. Násobitele (isBonusMultiplier) se nepočítají – závisí na ostatních bonusech.
+const gbLvlVal = (b, L) => { const x = b.valuesMap?.[L]; return x == null ? null : typeof x === 'object' ? x.value : x; };
+function gbValuesAt(e, L) {
+  const list = S.gbLvlBonus?.get(e.cityentity_id) || [];
+  const live = entBonuses(e);
+  const valOf = (b) => (L == null ? live.find((x) => x.type === b.type && (x.targetedFeature || 'all') === (b.targetedFeature || 'all'))?.value ?? null : gbLvlVal(b, L));
+  const bag = { res: {}, frags: {}, other: {}, ge: {}, gge: {} };
+  let unknown = 0;
+  const cp = e.state?.current_product;
+  const prodB = list.filter((b) => b.bonusCategory?.value === 'productionBonus');
+  if (cp) {
+    const k = 86400 / (cp.production_time || 86400);
+    for (const p of cp.products || [cp]) {
+      let f = 1;
+      const b = prodB.find((x) => x.type === p.name);
+      if (b && L != null) {
+        const now = live.find((x) => x.type === b.type && x.bonusCategory?.value === 'productionBonus')?.value, lv = gbLvlVal(b, L);
+        if (lv == null) continue;
+        if (now > 0) f = lv / now; else { unknown++; continue; }
+      }
+      if (p.goods) for (const g of p.goods) addGuild(bag, g.good_id, (g.value || 0) * k * f);
+      const r = p.product?.resources || p.resources?.resources;
+      if (r) for (const [id, v] of Object.entries(r)) if (id !== '__class__') addGood(bag, id, v * k * f);
+    }
+  } else if (prodB.some((b) => (L == null ? 0 : gbLvlVal(b, L) || 0) > 0)) unknown++;
+  const v = { ...bag.res };
+  const pas = L == null ? live.filter((b) => b.bonusCategory?.value === 'passiveBonus') : list.filter((b) => b.bonusCategory?.value !== 'productionBonus');
+  for (const b of pas) {
+    if (b.isBonusMultiplier) continue;
+    const val = L == null ? b.value : valOf(b);
+    if (!(val > 0)) continue;
+    const parts = GB_BOOST_PARTS[b.type] || BOOST_PARTS[b.type], feat = b.targetedFeature || 'all';
+    if (parts) for (const p of parts) { const k2 = `${p}-${feat}`; v[k2] = (v[k2] || 0) + val; }
+    else v[b.type] = (v[b.type] || 0) + val;
+  }
+  return { v, unknown };
+}
+function gbLevelRating() {
+  const W = rateW().filter((t) => t.on && t.per > 0);
+  const city = (() => { try { return ratedBuildings(); } catch { return []; } })().filter((b) => b.score > 0);
+  const avg = city.length ? city.reduce((a, b) => a + b.score * b.n, 0) / city.reduce((a, b) => a + b.n, 0) : 0;
+  const rows = [];
+  for (const e of S.entities.values()) {
+    if (e.type !== 'greatbuilding' || (e.player_id != null && e.player_id !== myId())) continue;
+    const sz = S.ent.get(e.cityentity_id);
+    if (!sz) continue;
+    const road = sz.road ? (sz.w === 1 || sz.l === 1 ? 0.5 : 1) * sz.road : 0, tiles = sz.w * sz.l + road;
+    const score = (v) => { const parts = W.map((t) => [t, (v[t.k] || 0) / tiles / t.per]).filter(([, x]) => x > 0); return { s: parts.reduce((a, [, x]) => a + x, 0), parts: parts.sort((a, b) => b[1] - a[1]) }; };
+    const list = S.gbLvlBonus?.get(e.cityentity_id) || [];
+    const bps = [...new Set(list.flatMap((b) => Object.keys(b.valuesMap || {}).map(Number)))].filter((L) => L > 1).sort((a, b) => a - b);
+    const lv = {};
+    for (const L of bps) { const x = gbValuesAt(e, L); lv[L] = { ...score(x.v), unknown: x.unknown }; }
+    rows.push({ e, name: entName(e.cityentity_id), level: e.level || 0, tiles, now: score(gbValuesAt(e, null).v), bps, lv });
+  }
+  return { rows: rows.sort((a, b) => b.now.s - a.now.s), avg };
+}
+function viewGbLevelRating() {
+  const { rows, avg } = gbLevelRating();
+  if (!rows.length) return '<p class="muted">Žádné Velké budovy s rozměry z metadat – načtěte hru (F5).</p>';
+  const cols = [...new Set(rows.flatMap((r) => r.bps))].sort((a, b) => a - b);
+  const r2 = (x) => (Math.round(x * 100) / 100).toLocaleString(LOC());
+  const cls = (s) => (!avg ? '' : s >= avg * 1.2 ? 'ok' : s < avg * 0.8 ? 'hi' : '');
+  const tip = (x) => esc(x.parts.slice(0, 6).map(([t, v]) => `${t.l}: ${r2(v)}`).join('<br>'));
+  return `<p class="muted">Skóre Velkých budov teď a na úrovních, kde se podle dat hry mění bonusy – se stejnými hodnotami jako Rating (na pole). Zeleně nad průměrem vašeho města, červeně pod ním. Násobitele bonusů se nepočítají. Průměr vašeho města: ${r2(avg)}.</p>
+    ${cols.length ? '' : '<p class="muted">Bonusy po úrovních přijdou s metadaty hry (obnovte hru) – zatím jen současné skóre.</p>'}
+    <table><thead><tr><th>Velká budova</th><th class="num">Teď</th>${cols.map((L) => `<th class="num">úr. ${L}</th>`).join('')}</tr></thead><tbody>${rows.map((r) =>
+      `<tr><td>${findLink(esc(r.name), r.e.cityentity_id)} <span class="muted">(${r.level})</span></td><td class="num ${cls(r.now.s)}" data-tip="${tip(r.now)}"><b>${r2(r.now.s)}</b></td>${cols.map((L) => {
+        const x = r.lv[L];
+        if (!x) return '<td class="num muted">–</td>';
+        return `<td class="num ${cls(x.s)}${L <= r.level ? ' muted' : ''}" data-tip="${tip(x)}${x.unknown ? esc('<br>část produkce neznámá – budova teď nic nevyrábí') : ''}">${r2(x.s)}${x.unknown ? '*' : ''}</td>`;
+      }).join('')}</tr>`).join('')}</tbody></table>`;
+}
 function viewRating() {
   if (!S.entities.size) return '<p class="muted">Zatím žádná data – načtěte hru (F5).</p>';
   const all = ratedBuildings();
@@ -594,7 +668,7 @@ function viewRating() {
     ;
   const r2 = (x) => (Math.round(x * 100) / 100).toLocaleString(LOC());
   const goods = (v) => (v.g_prev || 0) + (v.g_cur || 0) + (v.g_next || 0);
-  let h = `<div style="margin-bottom:4px"><button class="fbtn ${!rateSel.settings && !rateSel.inv ? 'on' : ''}" data-rate="list">Výsledky</button><button class="fbtn ${rateSel.inv ? 'on' : ''}" data-rate="inv">Z inventáře</button><button class="fbtn ${rateSel.settings ? 'on' : ''}" data-rate="settings">Nastavení hodnot</button>
+  let h = `<div style="margin-bottom:4px"><button class="fbtn ${!rateSel.settings && !rateSel.inv && !rateSel.gbl ? 'on' : ''}" data-rate="list">Výsledky</button><button class="fbtn ${rateSel.inv ? 'on' : ''}" data-rate="inv">Z inventáře</button><button class="fbtn ${rateSel.gbl ? 'on' : ''}" data-rate="gbl">Úrovně VB</button><button class="fbtn ${rateSel.settings ? 'on' : ''}" data-rate="settings">Nastavení hodnot</button>
     <label style="margin-left:8px" title="Základní produkce bez vašich bonusů k produkci FP a zboží a včetně Velkých budov – výsledky srovnatelné s FoE Helperem."><input type="checkbox" data-cfg="rateFH" ${cfg.rateFH ? 'checked' : ''}> jako FoE Helper</label></div>`;
   if (rateSel.settings) {
     return h + `<p class="muted">Kolik dané věci má budova vyrobit na jedno pole (včetně podílu cesty), aby za ni dostala 1 bod. Skóre = součet bodů.</p>
@@ -603,6 +677,7 @@ function viewRating() {
          <td class="num"><input type="number" step="0.05" min="0" style="width:80px" data-ratew="${t.k}" data-f="per" value="${Number.isFinite(+t.per) ? +t.per : 0}"></td></tr>`).join('')}</tbody></table>
       <p><button data-act="ratereset">Obnovit výchozí hodnoty</button></p>`;
   }
+  if (rateSel.gbl) return h + viewGbLevelRating();
   if (rateSel.inv) {
     if (!S.invLoaded) return h + '<p class="muted">Inventář ještě nebyl načten – otevřete ho ve hře.</p>';
     const { list: inv, noMeta } = ratedInventory();

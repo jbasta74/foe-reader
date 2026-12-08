@@ -3,6 +3,19 @@
 // Soubory panel-*.js se načítají v pořadí z manifestu a sdílejí globální rozsah izolovaného světa content scriptu.
 'use strict';
 // ---------- Kalkulačka náhozů (P1–P5 × koeficient, text do vlákna) ----------
+const GB_RES_KEY = 'foeReaderGbRes';
+const gbResAll = () => { try { return JSON.parse(localStorage.getItem(GB_RES_KEY) || '{}'); } catch { return {}; } };
+function gbResGet(entity) {
+  const r = gbResAll()[entity.id];
+  return r && r.level === entity.level ? r.ranks || [] : [];
+}
+function gbResToggle(entity, rank, on) {
+  const all = gbResAll();
+  let ranks = gbResGet(entity).filter((x) => x !== rank);
+  if (on ?? !gbResGet(entity).includes(rank)) ranks.push(rank);
+  if (ranks.length) all[entity.id] = { level: entity.level, ranks }; else delete all[entity.id];
+  try { localStorage.setItem(GB_RES_KEY, JSON.stringify(all)); } catch { /* ignore */ }
+}
 function nahozCalc(rows, entity, ownerName) {
   if (!rows || !entity) return null;
   const gold = isGoldLevel(entity, rows);
@@ -54,9 +67,20 @@ function nahozCalc(rows, entity, ownerName) {
   // vklady hráčů, kteří místo nedrží (odsunou je náhozy), v budově zůstávají a majiteli ubírají z vlastního podílu
   const weakSum = places.reduce((a, x) => a + (x.weak?.fp || 0), 0);
   const ownShare = total != null ? Math.max(0, total - sumP - weakSum) : null;
-  const free = places.filter((x) => !x.filled && x.val > 0);
+  // Rezervace (vlastní VB): místo slíbené v chatu se klikem na zámek bere jako obsazené a vypadne z textu do vlákna.
+  // Uvolní se samo, jakmile na místo dorazí vklad, a s novou úrovní budovy.
+  const own = entity.player_id == null || entity.player_id === myId();
+  const res = own ? gbResGet(entity) : [];
+  for (const x of places) {
+    if (!res.includes(x.rank)) continue;
+    if (x.filled) gbResToggle(entity, x.rank, false); else x.reserved = true;
+  }
+  // Vklady, které ještě nejsou v pořadí (budova přišla novější než pořadí) – pořadí je potřeba znovu načíst otevřením budovy.
+  const rowsSum = rows.reduce((a, r) => a + (r.forge_points || 0), 0);
+  const stale = Math.max(0, (entity.state?.invested_forge_points || 0) - rowsSum);
+  const free = places.filter((x) => !x.filled && !x.reserved && x.val > 0);
   const text = `${ownerName} ${entName(entity.cityentity_id)} ${entity.level}→${entity.level + 1} ` + free.map((x) => `P${x.rank}(${x.val})`).join(' ');
-  return { gold, total, ownerFp, places, sumP, ownShare, remaining: total != null ? remaining : null, ownLeft: ownShare != null ? Math.max(0, ownShare - ownerFp) : null, text: text.trim() };
+  return { own, entId: entity.id, stale, gold, total, ownerFp, places, sumP, ownShare, remaining: total != null ? remaining : null, ownLeft: ownShare != null ? Math.max(0, ownShare - ownerFp) : null, text: text.trim() };
 }
 
 // Volba koeficientu: rychlé předvolby + vlastní hodnota (pamatuje se).
@@ -83,12 +107,12 @@ function viewNahoz(c, title) {
   return `<div class="cfg"><div><b>${esc(title)}</b> · koeficient ${factorPicker(c.gold)}</div>
     <div class="copyrow"><input type="text" class="copytext" readonly value="${esc(c.text)}"><button data-act="copy" data-text="${esc(c.text)}">Kopírovat</button></div></div>
     <table><thead><tr><th>Místo</th><th>Odměna</th><th>Nához</th><th>Stav</th><th>Zajištění</th></tr></thead><tbody>${
-      c.places.map((x) => `<tr class="${x.filled && !x.short ? 'muted' : x.short ? 'short' : x.safe ? 'safe' : ''}"><td>P${x.rank}</td><td class="num">${fmt(x.base)}</td><td class="num"><b>${fmt(x.val)}</b></td>
-        <td>${x.holder ? `${esc(x.holder.name)} ${fmt(x.holder.fp)}${x.short ? ` <span class="hi" title="Obsazeno, ale vloženo méně než nához">(o ${fmt(x.val - x.holder.fp)} méně)</span>` : ' ✓'}` : x.weak ? `volné <span class="muted" title="Vložil tak málo, že ho nához přeplatí a posune níž – místo nedrží">(${esc(x.weak.name)} ${fmt(x.weak.fp)} – nához ho přeplatí)</span>` : 'volné'}</td>
+      c.places.map((x) => `<tr class="${x.filled && !x.short ? 'muted' : x.short ? 'short' : x.reserved ? 'resv' : x.safe ? 'safe' : ''}"><td>${c.own && !x.filled && x.val > 0 ? `<button class="resb${x.reserved ? ' on' : ''}" data-gbres="${x.rank}" data-ent="${c.entId}" title="${x.reserved ? 'Rezervováno – klik zruší rezervaci' : 'Rezervovat místo slíbené v chatu (vypadne z textu do vlákna; uvolní se samo, až vklad dorazí)'}">${x.reserved ? '🔒' : '🔓'}</button> ` : ''}P${x.rank}</td><td class="num">${fmt(x.base)}</td><td class="num"><b>${fmt(x.val)}</b></td>
+        <td>${x.holder ? `${esc(x.holder.name)} ${fmt(x.holder.fp)}${x.short ? ` <span class="hi" title="Obsazeno, ale vloženo méně než nához">(o ${fmt(x.val - x.holder.fp)} méně)</span>` : ' ✓'}` : x.reserved ? '<b>rezervováno</b>' : x.weak ? `volné <span class="muted" title="Vložil tak málo, že ho nához přeplatí a posune níž – místo nedrží">(${esc(x.weak.name)} ${fmt(x.weak.fp)} – nához ho přeplatí)</span>` : 'volné'}</td>
         <td>${x.filled && !x.short ? '' : x.safe ? '🔒 zajištěno' : x.fits === false ? '<span class="muted">nevejde se</span>' : x.needOwner != null ? `vložte ještě <b>${fmt(x.needOwner)}</b>` : ''}</td></tr>`).join('')}
       <tr><td colspan="2">Vlastní podíl (celkem ${fmt(c.total)} − náhozy ${fmt(c.sumP)})</td><td class="num"><b>${fmt(c.ownShare)}</b></td>
         <td colspan="2">vloženo ${fmt(c.ownerFp)}, zbývá <b>${fmt(c.ownLeft)}</b>${c.remaining ? ` · do dokončení chybí <b>${fmt(c.remaining)}</b> FP` : ''}</td></tr>
-    </tbody></table>`;
+    </tbody></table>${c.stale ? `<p class="hi">Do budovy přibylo ${fmt(c.stale)} FP, které v pořadí ještě nejsou – otevřete budovu ve hře znovu, ať se načte nové pořadí.</p>` : ''}${c.own ? '<p class="muted">🔓 u volného místa = rezervace pro hráče, který místo slíbil v chatu (vypadne z textu do vlákna, uvolní se samo, až vklad dorazí).</p>' : ''}`;
 }
 
 // ---------- VB přátel (kalkulátor) ----------
@@ -189,4 +213,131 @@ function otherGBsHtml() {
         <td class="num">${g.myRank ? `${g.myRank}. místo · ${fmt(g.myFp)} FP` : ''}</td></tr>`).join('')}</tbody></table>`;
   }
   return html;
+}
+
+// ---------- Moje investice (cizí VB, do kterých jsem vložil FP) ----------
+// Zdroje: přehled příspěvků ze hry (GreatBuildingsService.getContributions – záložka investic u VB),
+// každý vlastní vklad (pořadí v odpovědi) a událost „VB dosáhla úrovně“ (great_building_contribution) → dokončené úrovně.
+// Vše jen čtené a uložené v prohlížeči (localStorage je pro každý svět zvlášť).
+const INV_KEY = 'foeReaderInvest';
+let invCache = null;
+function invLoad() {
+  if (invCache) return invCache;
+  try { invCache = JSON.parse(localStorage.getItem(INV_KEY) || '{}'); } catch { invCache = {}; }
+  invCache.open ||= {}; invCache.done ||= [];
+  return invCache;
+}
+function invSave() {
+  const v = invLoad();
+  const cut = Date.now() - 60 * 86400e3;
+  v.done = v.done.filter((x) => x.t > cut).slice(-300);
+  for (const [k, o] of Object.entries(v.open)) if ((o.t || 0) < cut) delete v.open[k];
+  try { localStorage.setItem(INV_KEY, JSON.stringify(v)); } catch { /* ignore */ }
+}
+const rankRewards = (rows) => {
+  const fp = [], med = [];
+  for (const r of rows || []) if (r?.rank && r.reward) { fp[r.rank - 1] = r.reward.strategy_point_amount || 0; med[r.rank - 1] = r.reward.resources?.medals || 0; }
+  return { fp, med };
+};
+// Přehled příspěvků ze hry: úplný seznam otevřených investic.
+function invFromContributions(rows) {
+  const v = invLoad(), seen = new Set();
+  for (const r of rows) {
+    const ownerId = r?.player?.player_id;
+    if (ownerId == null || ownerId === myId() || r.forge_points == null || r.entity_id == null) continue;
+    const prev = v.open[r.entity_id];
+    const same = prev && prev.level === r.level;
+    seen.add(String(r.entity_id));
+    v.open[r.entity_id] = {
+      ...(same ? prev : {}), ownerId, owner: r.player.name, cid: r.city_entity_id, name: r.name || entName(r.city_entity_id), level: r.level,
+      fp: r.forge_points, rank: r.rank, rank0: same && prev.rank0 ? Math.min(prev.rank0, r.rank || 99) : r.rank, cur: r.current_progress, max: r.max_progress,
+      gold: r.currentTier?.value === 'gold', reward: r.reward?.strategy_point_amount, medals: r.reward?.resources?.medals, t: Date.now(),
+    };
+  }
+  // co v seznamu ze hry chybí, je dokončené (nebo vás odsunuli z odměněných míst) – nechat chvíli kvůli spárování s událostí
+  for (const [k, o] of Object.entries(v.open)) if (!seen.has(k)) { o.gone = true; }
+  v.syncAt = Date.now();
+  invSave();
+}
+// Pořadí cizí VB (otevření nebo vlastní vklad): aktualizovat vlastní místo a vklad.
+function invFromRanking(rows, building) {
+  const gb = S.foreignGB;
+  const me = rows.find((r) => r.player?.is_self || r.player?.player_id === myId());
+  if (!gb || !me?.forge_points || (building && building !== gb.cityentity_id)) return;
+  const v = invLoad();
+  const prev = v.open[gb.id];
+  const same = prev && prev.level === gb.level;
+  const rw = rankRewards(rows);
+  v.open[gb.id] = {
+    ...(same ? prev : {}), ownerId: gb.player_id, owner: S.players.get(gb.player_id)?.name || S.gbRanking?.ownerName || prev?.owner || '', cid: gb.cityentity_id,
+    name: entName(gb.cityentity_id), level: gb.level, fp: me.forge_points, rank: me.rank,
+    rank0: same && prev.rank0 ? Math.min(prev.rank0, me.rank || 99) : me.rank,
+    cur: gb.state?.invested_forge_points, max: gb.state?.forge_points_for_level_up, gold: isGoldLevel(gb, rows),
+    reward: rw.fp[(me.rank || 0) - 1], medals: rw.med[(me.rank || 0) - 1], rewards: rw.fp, t: Date.now(), gone: false,
+  };
+  invSave();
+}
+// Nový stav cizí VB (po vkladu přijde budova až po pořadí) – postup investice.
+function invTouch(gb) {
+  const o = invLoad().open[gb.id];
+  if (!o || o.level !== gb.level || gb.state?.invested_forge_points == null) return;
+  o.cur = gb.state.invested_forge_points; o.max = gb.state.forge_points_for_level_up ?? o.max;
+  invSave();
+}
+// Událost: VB, do které jsem vložil, dosáhla další úrovně → dokončená investice.
+function invLevelUp(e, live) {
+  const ownerId = e.other_player?.player_id;
+  if (ownerId == null || !e.great_building_name || !(e.level > 0)) return;
+  const v = invLoad();
+  if (e.id != null && v.done.some((x) => x.id === e.id)) return;
+  const key = Object.keys(v.open).find((k) => { const o = v.open[k]; return o.ownerId === ownerId && o.level === e.level - 1 && (o.name === e.great_building_name || entName(o.cid) === e.great_building_name); });
+  const o = key ? v.open[key] : null;
+  let reward = null;
+  if (o && e.rank) {
+    const base = o.rewards?.[e.rank - 1] ?? (e.rank === o.rank ? o.reward : null);
+    if (base != null) reward = roundReward(base * (1 + arcBonus(o.gold) / 100));
+  }
+  v.done.push({ id: e.id ?? null, t: Date.now(), date: live ? null : e.date || null, ownerId, owner: e.other_player.name, name: e.great_building_name, level: e.level,
+    rank: e.rank || null, invested: o?.fp ?? null, lastRank: o?.rank0 ?? o?.rank ?? null, reward });
+  if (key) delete v.open[key];
+  invSave();
+}
+
+function viewInvest() {
+  const v = invLoad();
+  const open = Object.entries(v.open).filter(([, o]) => !o.gone).map(([id, o]) => {
+    const arc = 1 + arcBonus(o.gold) / 100;
+    const reward = o.reward != null ? roundReward(o.reward * arc) : null;
+    const left = o.max != null && o.cur != null ? o.max - o.cur : null;
+    return { id, ...o, rewardArc: reward, medArc: o.medals ? Math.round(o.medals * arc) : null, profit: reward != null ? reward - o.fp : null, left,
+      safe: left != null && o.fp >= left, lost: o.rank0 && o.rank && o.rank > o.rank0 };
+  }).sort((a, b) => (b.lost - a.lost) || (a.left ?? 1e15) - (b.left ?? 1e15));
+  const sum = (k) => open.reduce((a, x) => a + (x[k] || 0), 0);
+  let h = `<p class="muted">Cizí VB, do kterých jste vložil FP. Úplný seznam se načte, když ve hře otevřete přehled svých příspěvků (u Velkých budov záložka investic); doplňuje se i každým vaším vkladem a otevřením cizí VB.${v.syncAt ? ` Seznam ze hry: ${new Date(v.syncAt).toLocaleString(LOC(), { day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' })}.` : ''}</p>`;
+  if (open.length) {
+    h += `<p>Investováno <b>${fmt(sum('fp'))}</b> FP · odměny <b>${fmt(sum('rewardArc'))}</b> FP · zisk <b class="${sum('profit') >= 0 ? 'ok' : 'hi'}">${sum('profit') >= 0 ? '+' : ''}${fmt(sum('profit'))}</b> · medaile ${fmt(sum('medArc'))}</p>
+      <table><thead><tr><th>Hráč</th><th>Budova</th><th>Chybí FP</th><th>Místo</th><th>Vklad</th><th>Odměna</th><th>Zisk</th><th>Stav</th></tr></thead><tbody>${
+      open.map((x) => `<tr class="${x.lost ? 'loss' : x.safe ? 'safe' : ''}"><td>${esc(x.owner || '')}</td><td>${esc(x.name || '')} <span class="muted">${x.level}→${x.level + 1}</span></td>
+        <td class="num">${x.left != null ? fmt(x.left) : '?'}</td><td class="num">${x.lost ? `<b title="Místo po vašem vkladu: ${x.rank0}.">${x.rank0}. ➜</b> ` : ''}${x.rank ? x.rank + '.' : '–'}</td>
+        <td class="num">${fmt(x.fp)}</td><td class="num">${x.rewardArc != null ? fmt(x.rewardArc) : '–'}</td>
+        <td class="num ${x.profit > 0 ? 'ok' : x.profit < 0 ? 'hi' : ''}">${x.profit != null ? (x.profit > 0 ? '+' : '') + fmt(x.profit) : ''}</td>
+        <td>${x.lost ? 'přeplaceno' : x.safe ? '🔒 jisté' : '<span class="muted" title="Do dokončení chybí víc FP, než jste vložil – někdo vás ještě může předběhnout">nejisté</span>'}</td></tr>`).join('')}</tbody></table>`;
+  } else h += '<p class="muted">Zatím žádné otevřené investice.</p>';
+  const done = v.done.slice().reverse();
+  h += '<h4>Dokončené úrovně</h4>';
+  if (done.length) {
+    const prof = done.reduce((a, x) => a + (x.reward != null && x.invested != null ? x.reward - x.invested : 0), 0);
+    h += `<p>Zisk z dokončených úrovní (kde je známý vklad): <b class="${prof >= 0 ? 'ok' : 'hi'}">${prof >= 0 ? '+' : ''}${fmt(prof)}</b> FP</p>
+      <table><thead><tr><th>Kdy</th><th>Hráč</th><th>Budova</th><th>Místo</th><th>Vklad</th><th>Odměna</th><th>Zisk</th></tr></thead><tbody>${
+      done.map((x) => {
+        const lost = x.lastRank && x.rank && x.rank > x.lastRank;
+        const profit = x.reward != null && x.invested != null ? x.reward - x.invested : null;
+        return `<tr class="${lost ? 'loss' : ''}"><td>${x.date ? esc(x.date) : new Date(x.t).toLocaleString(LOC(), { day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' })}</td>
+          <td>${esc(x.owner || '')}</td><td>${esc(x.name || '')} <span class="muted">(${x.level})</span></td>
+          <td class="num">${lost ? `<b title="Místo po vašem vkladu: ${x.lastRank}., nakonec: ${x.rank}.">${x.lastRank}. ➜</b> ` : ''}${x.rank ? x.rank + '.' : '?'}</td>
+          <td class="num">${x.invested != null ? fmt(x.invested) : '?'}</td><td class="num">${x.reward != null ? fmt(x.reward) : '?'}</td>
+          <td class="num ${profit > 0 ? 'ok' : profit < 0 ? 'hi' : ''}">${profit != null ? (profit > 0 ? '+' : '') + fmt(profit) : '?'}</td></tr>`;
+      }).join('')}</tbody></table><p class="muted">Červeně úrovně, kde vás po vašem vkladu někdo přeplatil. ? = vklad nebo odměnu rozšíření nezná (vklad byl před instalací nebo z jiného počítače).</p>`;
+  } else h += '<p class="muted">Zatím žádné – objeví se, až VB, do které jste vložil, dosáhne další úrovně.</p>';
+  return h;
 }

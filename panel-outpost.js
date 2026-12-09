@@ -418,7 +418,10 @@ function evOverviewHtml() {
   const lg = S.league;
   if (lg?.rank) {
     const data = lg.data || [], i = data.findIndex((x) => x.name === lg.rank.leagueName), next = i >= 0 ? data[i + 1] : null;
-    h += `<p>🏆 Liga <b>${esc(lg.rank.leagueName)}</b> · ${fmt(lg.rank.points || 0)} bodů${next?.pointsMin != null ? ` · do ligy ${esc(next.name)} chybí <b>${fmt(Math.max(0, next.pointsMin - (lg.rank.points || 0)))}</b>` : ''}</p>`;
+    // novější události posílají místo bodových hranic jen podíl hráčů (bracketPercentage) – liga podle pořadí na světě
+    const nc = (lg.cfg || []).find((x) => (x.leagueIndex || 0) === (lg.rank.league || 0) + 1);
+    h += `<p>🏆 Liga <b>${esc(lg.rank.leagueName)}</b> · ${fmt(lg.rank.points || 0)} bodů${next?.pointsMin != null ? ` · do ligy ${esc(next.name)} chybí <b>${fmt(Math.max(0, next.pointsMin - (lg.rank.points || 0)))}</b>`
+      : nc?.bracketPercentage ? ` · další liga ${esc(nc.name)}: nejlepších ${fmt(nc.bracketPercentage)} % hráčů světa` : ''}</p>`;
   }
   // měny události: zdroje z odměn úkolů události, které máte ve skladu
   const cur = new Map();

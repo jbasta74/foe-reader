@@ -1096,4 +1096,7 @@ globalThis.FOE_I18N.pl = [
   ['postup hlavní ceny', 'postęp nagrody głównej'],
   ['koupit předměty', 'kup przedmioty'],
   ['Zeleně si můžete koupit hned, oranžově až s odměnou za umístění v GBG. Ceny se slevou, jen když se obchod obnoví do 24 h (jako ve hře).', 'Na zielono możesz kupić od razu, na pomarańczowo dopiero z nagrodą za miejsce w GBG. Ceny z rabatem tylko, gdy sklep odświeży się w ciągu 24 h (jak w grze).'],
+  ['další liga', 'następna liga'],
+  ['nejlepších', 'najlepszych'],
+  ['% hráčů světa', '% graczy świata'],
 ];

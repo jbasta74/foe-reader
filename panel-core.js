@@ -255,6 +255,7 @@ const H = {
   'QuestService.getQuestCategoryTimes'(d) { if (Array.isArray(d?.activeQuestCategoryTimes)) S.questTimes = d.activeQuestCategoryTimes; },
   'ChallengeService.getActiveChallenges'(d) { if (Array.isArray(d)) S.challenges = d; },
   'LeagueService.getRank'(d) { if (d?.leagueName) S.league = { ...(S.league || {}), rank: d }; },
+  'LeagueService.getLeaguesConfig'(d) { if (Array.isArray(d?.leagues)) S.league = { ...(S.league || {}), cfg: d.leagues }; },
   'LeagueService.getOverview'(d) { if (Array.isArray(d?.leagueData)) S.league = { ...(S.league || {}), data: d.leagueData }; },
   'EventPassService.getPreview'(d) { qiPassPreview(d); if (d?.context && !/guild_raids/.test(d.context)) (S.evPrev ||= {})[d.context] = { ...d, t: Date.now() }; },
   'EventPassService.getOverview'(d) {

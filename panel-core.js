@@ -1216,7 +1216,7 @@ setInterval(timeChecks, 5000);
 
 // ===================== Pomocné =====================
 // Bonusy VB: beta posílá pole entity.bonuses, ostré servery jeden objekt entity.bonus (např. Archa 93,6 %).
-// Nová pravidla VB (beta od 10/2026: měď/zlato, zaokrouhlení na pětky) poznáme podle tvaru dat Archy:
+// Nová pravidla VB (beta od 10/2026: měď/zlato) poznáme podle tvaru dat Archy:
 // nový formát má pole bonuses, starý (ostré servery) jeden objekt bonus. Bez Archy rozhodne svět (zz = beta).
 function gbNewRules() {
   for (const e of S.entities.values()) {
@@ -1226,7 +1226,9 @@ function gbNewRules() {
   }
   return /^zz/.test(location.hostname);
 }
-const roundReward = (x) => (gbNewRules() ? round5(x) : Math.round(x));
+// Odměna s bonusem Archy: hra (prasátko) zaokrouhluje běžně na celé FP – i na betě s novými pravidly
+// (ověřeno 12/2026: 13 266 × 1,21 = 16 051,86 → hra 16 052; dřívější zaokrouhlení na pětky už neplatí).
+const roundReward = (x) => Math.round(Math.round(x * 1000) / 1000);
 const entBonuses = (e) => [...(e.bonuses || []), ...(e.bonus && typeof e.bonus === 'object' ? [e.bonus] : [])];
 // Čísla a data podle jazyka panelu (čeština: 1 234,5 · angličtina: 1,234.5).
 const LOC = () => ({ en: 'en-GB', pl: 'pl-PL' })[cfg.lang] || 'cs-CZ';

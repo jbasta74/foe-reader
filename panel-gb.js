@@ -125,7 +125,6 @@ function arcBonus(gold) {
   return sum;
 }
 // Zaokrouhlení na násobky 5 jako ve hře (i základní odměny ze serveru jsou po 5).
-const round5 = (x) => Math.round(Math.round(x * 1000) / 5000) * 5;
 // Zlatý stupeň: rozhodují plánky v odměnách (věkové VB, např. Saturn VI Gate, zůstávají měděné i nad úr. 100).
 // Bez pořadí odhad podle úrovně (cílová úroveň nad 100).
 function isGoldLevel(gb, rows) {

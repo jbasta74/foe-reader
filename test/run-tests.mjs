@@ -89,7 +89,7 @@ const tests = {
       msg('GreatBuildingsService.getConstruction', { rankings: rankings([1]) })]);
     const t = await calcText(pg);
     if (!t.includes('(měděný)')) throw new Error('čekal jsem měděný stupeň: ' + t.slice(0, 300));
-    if (!/920\s*→\s*1\s?830/.test(t.replace(/ /g, ' '))) throw new Error('P1 920 × 1,99 = 1 830 nenalezeno');
+    if (!/920\s*→\s*1\s?831/.test(t.replace(/ /g, ' '))) throw new Error('P1 920 × 1,99 = 1 831 nenalezeno');
     return errors;
   },
   async 'VB úroveň 101: zlatá (zlaté plánky P1–P3), medaile s bonusem 20 %'() {
@@ -97,7 +97,7 @@ const tests = {
       msg('GreatBuildingsService.getConstruction', { rankings: rankings([1, 2, 3], 46839) })]);
     const t = (await calcText(pg)).replace(/ /g, ' ');
     if (!t.includes('(zlatý)')) throw new Error('čekal jsem zlatý stupeň');
-    if (!/920\s*→\s*1 105/.test(t)) throw new Error('P1 920 × 1,2 = 1 105 nenalezeno');
+    if (!/920\s*→\s*1 104/.test(t)) throw new Error('P1 920 × 1,2 = 1 104 nenalezeno');
     if (!t.includes('56 207')) throw new Error('medaile 46 839 × 1,2 = 56 207 nenalezeny');
     return errors;
   },
@@ -365,7 +365,7 @@ const tests = {
     if (!/1 748/.test(t)) throw new Error('nához ×1,9 nesedí: ' + t.slice(0, 400));
     await click('arc'); await pg.waitForTimeout(300);
     t = (await calcText(pg)).replace(/\u00a0/g, ' ');
-    if (/1 748/.test(t) || !/1 830/.test(t)) throw new Error('po přepnutí na Arc se nához nepřepočítal: ' + t.slice(0, 400));
+    if (/1 748/.test(t) || !/1 831/.test(t)) throw new Error('po přepnutí na Arc se nához nepřepočítal: ' + t.slice(0, 400));
     return errors;
   },
   async 'Nastavení lišty platí jen pro daný svět (nesynchronizuje se)'() {
@@ -1032,6 +1032,12 @@ const tests = {
       return evOverviewHtml().replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
     }, q.toString());
     if (!/Tempo ~ ?2,0 úkolů\/den/.test(t) || !/Do konce stihnete ~ ?(19|20) úkolů → dalších odměn: 1\/3/.test(t)) throw new Error(t);
+    return errors;
+  },
+  async 'Kalkulačka: odměna s Archou se zaokrouhluje na celé FP jako ve hře (13 266 × 1,21 → 16 052)'() {
+    const { pg, errors } = await page([startup()]);
+    const r = await pg.evaluate(() => [roundReward(13266 * 1.21), roundReward(6633 * 1.21), roundReward(1612 * 1.2)]);
+    if (r.join() !== '16052,8026,1934') throw new Error(r.join());
     return errors;
   },
   async 'Nová verze: odznak u ℹ️ a odkaz ke stažení'() {

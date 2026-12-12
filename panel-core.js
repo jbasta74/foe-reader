@@ -112,7 +112,7 @@ const H = {
     }
   },
   'FriendsTavernService.getOtherTavernStates'(d) {
-    if (Array.isArray(d)) S.taverns = d;
+    if (Array.isArray(d)) { S.taverns = d; try { socTaverns(d); } catch { /* ignore */ } }
   },
   // FP v balíčcích: spočítáno z inventáře hned po načtení (balíčky 10 FP, 100 FP …).
   'InventoryService.getItems'(d) {
@@ -251,6 +251,7 @@ const H = {
     if (!Array.isArray(d)) return;
     if (d.length >= 5 || !S.quests) S.quests = new Map();
     for (const q of d) if (q?.id != null) S.quests.set(q.id, q);
+    try { evTempoRecord(); } catch { /* ignore */ }
   },
   'QuestService.getQuestCategoryTimes'(d) { if (Array.isArray(d?.activeQuestCategoryTimes)) S.questTimes = d.activeQuestCategoryTimes; },
   'ChallengeService.getActiveChallenges'(d) { if (Array.isArray(d)) S.challenges = d; },
@@ -266,6 +267,19 @@ const H = {
     const ch = d?.championship;
     if (ch) { S.qiPass = { ...(S.qiPass || {}), endsAt: ch.endsAtTimestamp || S.qiPass?.endsAt, startsAt: ch.startsAt || S.qiPass?.startsAt }; if (ch.eventPassPreviewVO) qiPassPreview(ch.eventPassPreviewVO); }
     if (d?.__class__) { S.qiState = d; qiStateSave(d); } if (/Running/.test(d?.__class__ || '') && d.endsAt) saveEnd('qi', d.endsAt); },
+  // Mapa QI: uzly (stav, postup, hráči, cesty s cenou v akcích); postup přichází živě přes WebSocket.
+  'GuildRaidsMapService.getOverview'(d) {
+    if (!Array.isArray(d?.nodes)) return;
+    S.qiMap = { cur: d.currentNode, nodes: new Map(d.nodes.map((n) => [n.id, n])), t: Date.now() };
+  },
+  'GuildRaidsMapService.updateNodeCurrentProgress'(d) {
+    const n = S.qiMap?.nodes.get(d?.nodeId);
+    if (n && d.currentProgress != null) { n.state = { ...(n.state || {}), currentProgress: d.currentProgress }; S.qiMap.live = Date.now(); }
+  },
+  'GuildRaidsMapService.getNodeExtendedInfo'(d) {
+    const id = S.qiExtReq;
+    if (id && d && (d.actionProgress != null || d.cost)) (S.qiExt ||= new Map()).set(id, { prog: d.actionProgress, cost: d.cost?.resources?.guild_raids_action_points, contributors: d.contributorsCount, reward: d.reward?.reward?.name });
+  },
   'GuildRaidsService.getMemberActivityOverview'(d) {
     const rows = d?.rows || (Array.isArray(d) ? d : null);
     if (!rows) return;
@@ -436,6 +450,7 @@ function genericScan(d) {
         const ent = req && S.entities.get(req.entityId);
         if (ent?.type === 'greatbuilding') building = ent.cityentity_id;
         S.ownRanking = { rankings: rows, building, time: Date.now() };
+        try { if (S.gbReq?.entityId != null) socGbIn(rows, S.gbReq.entityId); } catch { /* ignore */ }
         gbOpened('own');
         return;
       }
@@ -567,6 +582,7 @@ const incName = (type) => {
 S.seenEvents = new Set();
 function playerEvent(e, live) {
   if (!e || !e.type) return;
+  try { socEvent(e, live); } catch (er) { console.warn('[FoE Reader] vztahy', er); }
   if (e.id != null) { if (S.seenEvents.has(e.id)) return; S.seenEvents.add(e.id); }
   const who = e.other_player?.name || '?';
   const when = live ? '' : ` (${e.date || 'dříve'})`;
@@ -622,6 +638,13 @@ function handleRequest(r) {
     const id = r.requestData?.[0];
     if (id != null) { S.entities.delete(id); for (const g of Object.values(S.gridMap || {})) g?.entities?.delete?.(id); S.mapRev = (S.mapRev || 0) + 1; scheduleRender(); }
   }
+  if (r?.requestClass === 'OtherPlayerService' && /^(polivate|motivate|polish)/i.test(r.requestMethod || '')) { try { socMyMotivate(r.requestData?.[0]); } catch { /* ignore */ } }
+  if (r?.requestClass === 'GreatBuildingsService' && r.requestMethod === 'contributeForgePoints' && Array.isArray(r.requestData)) {
+    const [eid, owner, level, fp] = r.requestData;
+    if (owner !== myId()) { try { socGbOut(owner, eid, level, fp); } catch { /* ignore */ } }
+  }
+  if (r?.requestClass === 'GuildRaidsMapService' && r.requestMethod === 'getNodeExtendedInfo' && typeof r.requestData?.[0] === 'string') S.qiExtReq = r.requestData[0];
+  if (r?.requestClass === 'GuildRaidsMapService' && r.requestMethod === 'moveToNode' && typeof r.requestData?.[0] === 'string' && S.qiMap) S.qiMap.cur = r.requestData[0];
   if (r?.requestClass === 'ResearchService' && r.requestMethod === 'chooseBranch' && typeof r.requestData?.[0] === 'string') S.research.chosen.add(r.requestData[0]);
   if (r?.requestClass === 'GreatBuildingsService' && ['getConstruction', 'contributeForgePoints'].includes(r.requestMethod) && Array.isArray(r.requestData)) {
     S.gbReq = { entityId: r.requestData[0], playerId: r.requestData[1], time: Date.now() };
@@ -692,6 +715,7 @@ function handleMetadata(m) {
     }
     // building_upgrades: sada, jejíž poslední krok je časově omezená budova
     const steps = o.upgradeSteps, kit = o.upgradeItem;
+    if (kit?.id && Array.isArray(steps) && steps.length > 1) (S.kitSteps ||= new Map()).set(kit.id, { name: kit.name, steps: steps.map((x) => x.buildingIds || []) });
     if (kit?.id && Array.isArray(steps) && steps.length > 1 && /ascended/i.test(kit.id)) {
       for (const b of steps[steps.length - 1].buildingIds || []) S.ascKit.set(b, { id: kit.id, name: kit.name });
     }
@@ -1073,6 +1097,7 @@ function fullChecks() {
   const qiRun = qiStatus().run ?? undefined;
   chk('guild_raids_action_points', 'QI akce', qiRun);
   chk('guild_expedition_attempt', 'Pokusy expedice', S.ge?.ov?.state ? S.ge.ov.state === 'active' : undefined);
+  chk('pvp_arena_attempt', 'Pokusy v aréně PvP', true);
 }
 function endChecks(now) {
   fullChecks();
@@ -1087,6 +1112,14 @@ function endChecks(now) {
   };
   chk('ge', S.resources.guild_expedition_attempt, (l, n) => `Expedice končí za ${durLong(l)} a máte ${fmt(n)} nevyužitých pokusů.`);
   chk('qi', S.resources.guild_raids_action_points, (l, n) => `Kvantové invaze končí za ${durLong(l)} a máte ${fmt(n)} nevyužitých akcí.`);
+  // Minivýzva události: konec posílá hra; upozornit, když zbývá nesplněná odměna počítadla.
+  const mEnd = S.questTimes?.find((t) => t.questCategory === 'miniChallenge')?.questCategoryEndTime;
+  if (mEnd) {
+    saveEnd('mini', mEnd);
+    const left = [...(S.quests?.values() || [])].filter((q) => q.category === 'miniChallenge' && /_counter$/.test(q.type || '') && q.state === 'accepted');
+    const c = left[0]?.successConditions?.[0];
+    chk('mini', left.length, (l, n) => `Minivýzva události končí za ${durLong(l)} – zbývá ${n} ${n === 1 ? 'odměna' : n < 5 ? 'odměny' : 'odměn'} počítadla${c ? ` (máte ${fmt(c.currentProgress || 0)}/${fmt(c.maxProgress || 0)})` : ''}.`);
+  }
 }
 function timeChecks() {
   const now = nowServer();

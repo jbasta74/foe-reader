@@ -386,7 +386,52 @@ function presentsHtml() {
       `<tr><td>${g.r?.isHighlighted ? '<b>' : ''}${esc(k)}${g.r?.isHighlighted ? '</b>' : ''}${g.vis ? ' <span class="muted" title="Odkryté (viditelné)">👁</span>' : ''}</td><td class="num">${fmt(g.n)}</td></tr>`).join('')}</tbody></table>`;
 }
 // Přehled události: linka úkolů (počítadla), minivýzva, denní výzva, liga a měny události – vše z dat, která hra posílá.
-const qProg = (q) => (q.successConditions || []).map((c) => [c.currentProgress || 0, c.maxProgress || 0, c.description || '']);
+const qProg = (q) => (q.successConditions || []).map((c) => [c.currentProgress || 0, c.maxProgress || 0, c.description || '', c.id]);
+// podmínky ve skupině „or“ stačí splnit jednu z nich
+const qCondHtml = (q) => {
+  const cs = qProg(q), orG = (q.successConditionGroups || []).filter((g) => g.type === 'or' && (g.conditionIds || []).length > 1);
+  const one = (c) => `${esc(c[2])} <b>${fmt(c[0])}/${fmt(c[1])}</b>`;
+  const used = new Set();
+  const parts = [];
+  for (const c of cs) {
+    if (used.has(c[3])) continue;
+    const g = orG.find((x) => x.conditionIds.includes(c[3]));
+    if (g) { const grp = cs.filter((x) => g.conditionIds.includes(x[3])); grp.forEach((x) => used.add(x[3])); parts.push(grp.map(one).join(' <i>nebo</i> ')); }
+    else parts.push(one(c));
+  }
+  return parts.join(' · ');
+};
+// Tempo události: denní záznam počítadla úkolů (a minivýzvy) → kolik úkolů za den a kdy dosáhnete dalších odměn.
+// Hra konec události neposílá, proto jen odhad data podle dosavadního tempa.
+const EVT_KEY = 'foeReaderEvTempo';
+function evCounterNow(cat) {
+  const cs = [...(S.quests?.values() || [])].filter((q) => q.category === cat && /_counter$/.test(q.type || ''));
+  if (!cs.length) return null;
+  const ctx = cs[0].context || cs[0].type.replace(/_counter$/, '');
+  return { ctx, val: Math.max(...cs.map((q) => qProg(q)[0]?.[0] || 0)) };
+}
+function evTempoRecord() {
+  let all; try { all = JSON.parse(localStorage.getItem(EVT_KEY) || '{}'); } catch { all = {}; }
+  const day = new Date().toISOString().slice(0, 10);
+  let ch = false;
+  for (const cat of ['events', 'miniChallenge']) {
+    const c = evCounterNow(cat);
+    if (!c) continue;
+    const k = `${cat}:${c.ctx}`, rec = (all[k] ||= {});
+    if (rec[day] !== c.val) { rec[day] = Math.max(rec[day] || 0, c.val); ch = true; }
+  }
+  if (ch) try { localStorage.setItem(EVT_KEY, JSON.stringify(all)); } catch { /* ignore */ }
+}
+function evTempo(cat) {
+  const c = evCounterNow(cat);
+  if (!c) return null;
+  let all; try { all = JSON.parse(localStorage.getItem(EVT_KEY) || '{}'); } catch { all = {}; }
+  const rec = Object.entries(all[`${cat}:${c.ctx}`] || {}).sort();
+  if (rec.length < 2) return { val: c.val, per: null };
+  const recent = rec.slice(-8), [d0, v0] = recent[0], [d1, v1] = recent[recent.length - 1];
+  const days = (new Date(d1) - new Date(d0)) / 86400e3;
+  return { val: c.val, per: days > 0 ? (v1 - v0) / days : null };
+}
 const qReward = (q) => (q.genericRewards || []).map((r) => r.name).filter(Boolean).join(', ');
 function evOverviewHtml() {
   const qs = [...(S.quests?.values() || [])].filter((q) => q.state !== 'closed' && q.state !== 'collected');
@@ -401,12 +446,22 @@ function evOverviewHtml() {
     if (!cs.length && !ln.length && !waiting(cat)) return '';
     const end = endOf(cat);
     let b = `<h4>${title}${end && end > now ? ` <span class="muted">– končí za ${durLong(end - now)}</span>` : ''}</h4>`;
-    for (const q of ln) b += `<p><b>${esc(q.title || '')}</b>: ${qProg(q).map(([c, m, d]) => `${esc(d)} <b>${fmt(c)}/${fmt(m)}</b>`).join(' · ')}${qReward(q) ? ` <span class="muted">→ ${esc(qReward(q))}</span>` : ''}</p>`;
+    for (const q of ln) b += `<p><b>${esc(q.title || '')}</b>: ${qCondHtml(q)}${qReward(q) ? ` <span class="muted">→ ${esc(qReward(q))}</span>` : ''}</p>`;
     if (!ln.length && waiting(cat)) b += '<p class="muted">Další úkol se odemkne později.</p>';
     if (cs.length) {
       const [c, m] = qProg(cs[0])[0] || [0, 0];
       b += `<p>Splněno úkolů <b>${fmt(c)}</b> · další odměna za ${fmt(m)} (chybí ${fmt(Math.max(0, m - c))}): ${esc(qReward(cs[0]))}</p>`;
       if (cs.length > 1) b += `<p class="muted">Dál: ${cs.slice(1).map((q) => `${fmt(qProg(q)[0]?.[1] || 0)} → ${esc(qReward(q))}`).join(' · ')}</p>`;
+      const tp = evTempo(cat);
+      if (tp?.per > 0) {
+        const eta = (m) => new Date(Date.now() + Math.max(0, m - c) / tp.per * 86400e3).toLocaleDateString(LOC(), { day: 'numeric', month: 'numeric' });
+        const lastM = qProg(cs[cs.length - 1])[0]?.[1] || m;
+        b += `<p>📈 Tempo ~<b>${dec(tp.per.toFixed(1))}</b> úkolů/den → další odměna kolem <b>${eta(m)}</b>${cs.length > 1 ? `, poslední (${fmt(lastM)}) kolem <b>${eta(lastM)}</b>` : ''} ${end && end > now ? '' : ' <span class="muted">(odhad; konec události hra neposílá)</span>'}</p>`;
+        if (end && end > now) {
+          const proj = c + tp.per * (end - now) / 86400, got = cs.filter((q) => (qProg(q)[0]?.[1] || 0) <= proj);
+          b += `<p>Do konce stihnete ~<b>${fmt(Math.floor(proj))}</b> úkolů → ${got.length === cs.length ? '<span class="ok">✓ všechny odměny počítadla</span>' : `<span class="hi">dalších odměn: ${got.length}/${cs.length}</span>`}</p>`;
+        }
+      } else if (tp) b += '<p class="muted">📈 Tempo se ukáže, až bude záznam aspoň ze dvou dní.</p>';
     }
     return b;
   };

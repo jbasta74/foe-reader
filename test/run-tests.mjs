@@ -985,6 +985,55 @@ const tests = {
     if (r.a !== 0 || r.b.length !== 1) throw new Error(JSON.stringify(r));
     return errors;
   },
+  async 'QI: situace na mapě – otevřené uzly, cesta v akcích, co stihnu'() {
+    const node = (id, state, type, conn, cur, players) => ({ id, state: { nodeId: id, state, currentProgress: cur, playersCount: players, indicator: { value: id === 'b' ? 'attack' : 'none' } }, type, connectedNodes: conn.map((t) => ({ targetNodeId: t, movementCost: { resources: { guild_raids_action_points: 100 } } })) });
+    const fight = (ft, req) => ({ requiredProgress: req, armyType: 'attacking', fightType: ft, __class__: 'GuildRaidsMapNodeFight' });
+    const { pg, errors } = await page([startup(), msg('ResourceService.getPlayerResources', { resources: { guild_raids_action_points: 7200 } }),
+      msg('GuildRaidsMapService.getOverview', { currentNode: 'a', nodes: [node('a', 'finished', fight('regular', 340), ['b', 'x'], 340, 2), node('b', 'open', fight('mini-boss', 440), ['a', 'c'], 100, 3), node('c', 'open', fight('regular', 340), ['b'], 0, 0), node('x', 'blocked', fight('regular', 340), ['a'], 0, 0)] }),
+      msg('GuildRaidsMapService.getNodeExtendedInfo', ['b'], 'req'), msg('GuildRaidsMapService.getNodeExtendedInfo', { actionProgress: 10, cost: { resources: { guild_raids_action_points: 3500 } } }),
+      msg('GuildRaidsMapService.updateNodeCurrentProgress', { nodeId: 'b', currentProgress: 120 }, 'ws')]);
+    const t = await pg.evaluate(() => qiMapHtml().replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' '));
+    if (!/⭐ b ⚔ minibos \(útok\) 120 \/440 \(chybí 320, ~32×\) 3 100 \(1×\) 3 500 → \+10 2× \(potřeba 32×\)/.test(t)) throw new Error(t);
+    if (!/ c ⚔ boj \(útok\) 0 \/340 \(chybí 340\) 0 – /.test(t)) throw new Error('uzel c (za otevřeným uzlem, nedosažitelný): ' + t);
+    if (/ x /.test(t)) throw new Error('blokovaný uzel v seznamu: ' + t);
+    return errors;
+  },
+  async 'Vztahy: motivace a hospoda od přátel × moje, neoplácí'() {
+    const ev = (id, pid, name, type, it) => ({ id, type, interaction_type: it, date: 'today at 9:00 am', other_player: { player_id: pid, name, is_friend: true } });
+    const { pg, errors } = await page([startup(),
+      msg('OtherPlayerService.getEventsPaginated', { events: [ev(1, 5, 'Eva', 'social_interaction', 'motivate'), ev(2, 5, 'Eva', 'friend_tavern_sat_down'), ev(3, 5, 'Eva', 'social_interaction', 'motivate'), ev(4, 6, 'Petr', 'social_interaction', 'polivate_failed')] }),
+      msg('OtherPlayerService.polivateRandomBuilding', [6], 'req'), msg('OtherPlayerService.polivateRandomBuilding', [6], 'req'),
+      msg('OtherPlayerService.getEventsPaginated', { events: [ev(1, 5, 'Eva', 'social_interaction', 'motivate')] })]);
+    const t = await pg.evaluate(() => { socSel.who = 'all'; return viewSocial().replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' '); });
+    if (!/Petr přítel 2 neoplácí -2/.test(t) || !/Eva přítel 2 1 pomáhá víc \+3/.test(t)) throw new Error(t);
+    return errors;
+  },
+  async 'Sklad: vylepšovací sady pro budovy ve městě a v inventáři'() {
+    const b = { id: 40, player_id: 1, cityentity_id: 'W_Lion2', type: 'generic_building', __class__: 'CityMapEntity' };
+    const { pg, errors } = await page([startup([b]),
+      msg('InventoryService.getItems', [{ id: 1, name: 'Lví sada', inStock: 3, item: { upgradeItemId: 'kit_lion', __class__: 'UpgradeKitPayload' } }, { id: 2, name: 'Cizí sada', inStock: 1, item: { upgradeItemId: 'kit_x', __class__: 'UpgradeKitPayload' } },
+        { id: 3, name: 'Lví výběh', inStock: 2, item: { cityEntityId: 'W_Lion1', __class__: 'BuildingItemPayload' } }])]);
+    const t = await pg.evaluate(() => {
+      (S.kitSteps ||= new Map()).set('kit_lion', { name: 'Lví sada', steps: [['W_Lion1'], ['W_Lion2'], ['W_Lion3'], ['W_Lion4']] });
+      S.kitSteps.set('kit_x', { name: 'Cizí', steps: [['X1'], ['X2']] });
+      return kitsHtml().replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
+    });
+    if (!/Lví sada 3 W_Lion2 \(krok 2\/4\) W_Lion3 · do konce ještě 2 sad/.test(t) || !/v inventáři \(2×\): W_Lion1 \(krok 1\/4\)/.test(t) || !/Bez budovy.*Cizí sada/.test(t)) throw new Error(t);
+    return errors;
+  },
+  async 'Událost: tempo počítadla a odhad do konce minivýzvy'() {
+    const q = (id, type, cat, cur, max) => ({ id, type, category: cat, state: 'accepted', title: 'C', successConditions: [{ currentProgress: cur, maxProgress: max }], genericRewards: [{ name: 'R' + max }] });
+    const { pg, errors } = await page([startup()]);
+    const t = await pg.evaluate((qq) => {
+      const d0 = new Date(Date.now() - 4 * 86400e3).toISOString().slice(0, 10);
+      localStorage.setItem('foeReaderEvTempo', JSON.stringify({ 'miniChallenge:M': { [d0]: 2 } }));
+      S.questTimes = [{ questCategory: 'miniChallenge', questCategoryEndTime: nowServer() + 5 * 86400 }];
+      H['QuestService.getUpdates']([eval(qq)(1, 'M_counter', 'miniChallenge', 10, 12), eval(qq)(2, 'M_counter', 'miniChallenge', 10, 30), eval(qq)(3, 'M_counter', 'miniChallenge', 10, 60), eval(qq)(4, 'x', 'story', 0, 1), eval(qq)(5, 'y', 'story', 0, 1)]);
+      return evOverviewHtml().replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
+    }, q.toString());
+    if (!/Tempo ~ ?2,0 úkolů\/den/.test(t) || !/Do konce stihnete ~ ?(19|20) úkolů → dalších odměn: 1\/3/.test(t)) throw new Error(t);
+    return errors;
+  },
   async 'Nová verze: odznak u ℹ️ a odkaz ke stažení'() {
     const { pg, errors } = await page([startup()]);
     const none = await pg.evaluate(() => document.querySelector('#foe-reader-host').shadowRoot.querySelector('[data-ico="about"] .bdg'));

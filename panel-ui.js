@@ -163,6 +163,8 @@ function onUiClick(ev) {
     if (spr) { statProd = spr.dataset.statprod; render(); return; }
     const fnd = ev.target.closest('[data-find]');
     if (fnd) { findInCity(fnd.dataset.find); return; }
+    const scb = ev.target.closest('[data-soc]');
+    if (scb) { const [k, val] = scb.dataset.soc.split(':'); socSel[k] = k === 'days' ? +val : val; render(); return; }
     const gmd = ev.target.closest('[data-gbmode]');
     if (gmd) { gbPlan.mode = gmd.dataset.gbmode; render(); return; }
     const gt = ev.target.closest('[data-goto]');

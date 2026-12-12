@@ -21,7 +21,7 @@ function viewAlerts() {
       <div><b>Vyjednávání:</b> ${chk('negoPopup', 'otevřít okno vyjednávání při zahájení')} ${chk('negoGbg', 'pomocník i v GBG')}</div>
       <div><b>Zprávy:</b> ${chk('msgSocial', 'soukromé')} ${chk('msgGuild', 'cechovní')} ${chk('msgSound', 'se zvukem')}</div>
       <div><b>Limitované budovy:</b> ${chk('limOn', 'vypršení')} ${num('limLead', 'hodin předem')} ${chk('limInv', 'po načtení: co lze pozvednout (tiše)')}</div>
-      <div><b>Expedice a QI:</b> ${chk('endOn', 'konec s nevyužitými pokusy / akcemi')} ${num('endLead', 'hodin předem')} · ${chk('fullOn', 'plné akce / pokusy')} ${num('fullLead', 'hodin předem', 40)}</div>
+      <div><b>Expedice, QI, aréna a minivýzva:</b> ${chk('endOn', 'konec s nevyužitými pokusy / akcemi / odměnami')} ${num('endLead', 'hodin předem')} · ${chk('fullOn', 'plné akce / pokusy (i aréna)')} ${num('fullLead', 'hodin předem', 40)}</div>
       <div><b>Produkce:</b> ${chk('prodOn', 'město hotovo')} ${num('prodMin', 'od počtu budov')} ${chk('prodOutpost', 'osada a QI')}</div>
     </div>`;
   return `<p><button class="fbtn ${alertCfgOpen ? 'on' : ''}" data-act="alertcfg">⚙ Nastavení upozornění ${alertCfgOpen ? '▾' : '▸'}</button></p>
@@ -117,6 +117,40 @@ function viewNego() {
     <p class="muted">✓ správně · ↔ chce jiná postava · ✗ nikdo další nechce. Návrh jen radí – tah zadáváte ve hře sami.</p>`;
 }
 
+// Vylepšovací sady v inventáři: na které budovy ve městě (nebo v inventáři) je jde hned použít a kolik kroků zbývá.
+// Kroky vylepšení z metadat hry (building_upgrades): sada posune budovu z kroku i na krok i+1.
+function kitUses() {
+  const out = [], idle = [];
+  for (const v of S.inv.values()) {
+    const kid = v.item?.upgradeItemId;
+    if (!kid || !(v.stock > 0)) continue;
+    const meta = S.kitSteps?.get(kid);
+    if (!meta) { idle.push({ name: v.name, stock: v.stock, unknown: true }); continue; }
+    const stepOf = (cid) => meta.steps.findIndex((ids) => ids.includes(cid));
+    const last = meta.steps.length - 1;
+    const city = [], inv = [];
+    for (const e of S.entities.values()) { const i = stepOf(e.cityentity_id); if (i >= 0 && i < last) city.push({ e, i }); }
+    for (const b of S.inv.values()) { const cid = b.item?.cityEntityId; const i = cid ? stepOf(cid) : -1; if (i >= 0 && i < last) inv.push({ b, i }); }
+    if (!city.length && !inv.length) { idle.push({ name: v.name, stock: v.stock }); continue; }
+    out.push({ name: v.name, stock: v.stock, last, meta, city: city.sort((a, b) => b.i - a.i), inv });
+  }
+  return { out: out.sort((a, b) => b.city.length - a.city.length || a.name.localeCompare(b.name)), idle };
+}
+function kitsHtml() {
+  if (!S.inv.size) return '';
+  const { out, idle } = kitUses();
+  if (!out.length && !idle.length) return '';
+  const stepName = (meta, i) => entName(meta.steps[i]?.[0] || '');
+  let h = '<h4>🎁 Vylepšovací sady – co jde hned použít</h4>';
+  if (out.length) h += `<table><thead><tr><th>Sada</th><th class="num">Máte</th><th>Budova ve městě</th><th>Po použití</th></tr></thead><tbody>${out.map((k) => {
+    const rows = [...k.city.map((x) => ({ where: `${findLink(esc(entName(x.e.cityentity_id)), x.e.cityentity_id)}`, i: x.i })), ...k.inv.map((x) => ({ where: `<span class="muted">📦 v inventáři${x.b.stock > 1 ? ` (${x.b.stock}×)` : ''}:</span> ${esc(entName(x.b.item.cityEntityId))}`, i: x.i }))];
+    return rows.map((r, j) => `<tr>${j ? '<td></td><td></td>' : `<td><b>${esc(k.name)}</b></td><td class="num">${fmt(k.stock)}</td>`}<td>${r.where} <span class="muted">(krok ${r.i + 1}/${k.last + 1})</span></td>
+      <td>${esc(stepName(k.meta, r.i + 1))}${k.last - r.i > 1 ? ` <span class="muted">· do konce ještě ${k.last - r.i} sad</span>` : ' <span class="ok">✓ konečná verze</span>'}</td></tr>`).join('');
+  }).join('')}</tbody></table>`;
+  else h += '<p class="muted">Žádná sada teď nepasuje na budovu ve městě ani v inventáři.</p>';
+  if (idle.length) h += `<p class="muted">Bez budovy, na kterou by šly použít${idle.some((x) => x.unknown) ? ' (nebo zatím bez metadat hry)' : ''}: ${idle.map((x) => `${esc(x.name)} ${x.stock > 1 ? `(${x.stock}×)` : ''}`).join(', ')}</p>`;
+  return h;
+}
 function viewStock() {
   const r = S.resources;
   let html = '';
@@ -134,6 +168,7 @@ function viewStock() {
     html += `<h4>Zboží podle věků</h4><table class="stock"><thead><tr><th>Věk</th><th>Zboží</th><th>Celkem</th></tr></thead><tbody>${rows}</tbody></table>
       <p class="muted">Zvýrazněný řádek = váš věk. Podtržené je zboží, kterého máte v daném věku nejméně.</p>`;
   }
+  html += kitsHtml();
   // Části
   const fr = [...(S.frags?.values() || [])].map((f) => ({ ...f, can: Math.floor(f.stock / f.need), pct: f.stock / f.need }));
   if (fr.length) {
@@ -390,6 +425,56 @@ function qiProdHtml(now) {
       `<tr><td>${t > now ? 'za ' + dur(t - now) : '<span class="hi">teď</span>'}</td><td class="num">${es.length}</td><td>${Object.entries(sumP(es)).map(([k, v]) => `${fmt(v)}× ${esc(lbl(k))}`).join(', ')}</td></tr>`).join('')}</tbody></table>` : ''}
     <p class="muted">Výnos včetně euforie ${fmt(Math.round(eu * 100))} % a bonusů k produkci (mince +${fmt(bc)} %, zásoby +${fmt(bsup)} %); radnice bez bonusů. Podle mapy QI z posledního otevření ve hře (obnoví se i při výběru nebo spuštění výroby).</p>`;
 }
+// Situace na mapě QI: otevřené uzly s postupem, cestou od vás a odhadem, co stihnete s akcemi, které máte.
+const QI_FIGHT = { regular: 'boj', garrison: 'posádka', 'mini-boss': 'minibos', 'final-boss': 'hlavní bos', stronghold: 'pevnost' };
+function qiNodeType(n) {
+  const t = n.type || {};
+  if (/Fight/.test(t.__class__ || '')) return `${t.armyType === 'defending' ? '🛡' : '⚔'} ${QI_FIGHT[t.fightType] || t.fightType || 'boj'}${t.armyType ? ` <span class="muted">(${t.armyType === 'defending' ? 'obrana' : 'útok'})</span>` : ''}`;
+  if (/Donation/.test(t.__class__ || '')) return t.type === 'goods' ? '📦 zboží' : '💰 suroviny';
+  return esc(t.type || (t.__class__ || '').replace('GuildRaidsMapNode', '') || '?');
+}
+// Nejlevnější cesty z uzlu, kde stojíte (Dijkstra přes neblokované uzly; cena = akce za přesun).
+function qiPaths(M) {
+  const dist = new Map([[M.cur, 0]]), steps = new Map([[M.cur, 0]]), todo = new Set([M.cur]);
+  while (todo.size) {
+    let u = null;
+    for (const x of todo) if (u == null || dist.get(x) < dist.get(u)) u = x;
+    todo.delete(u);
+    const nu = M.nodes.get(u);
+    // přes otevřený (nedokončený) uzel se dál nejde – jen do něj
+    if (!nu || (u !== M.cur && nu.state?.state === 'open')) continue;
+    for (const c of nu.connectedNodes || []) {
+      const v = M.nodes.get(c.targetNodeId);
+      if (!v || v.state?.state === 'blocked') continue;
+      const nd = dist.get(u) + (c.movementCost?.resources?.guild_raids_action_points || 0);
+      if (!dist.has(v.id) || nd < dist.get(v.id)) { dist.set(v.id, nd); steps.set(v.id, steps.get(u) + 1); todo.add(v.id); }
+    }
+  }
+  return { dist, steps };
+}
+function qiMapHtml() {
+  const M = S.qiMap;
+  if (!M) return '<p class="muted">Situace na mapě QI se ukáže po otevření mapy QI ve hře.</p>';
+  const ap = S.resources.guild_raids_action_points || 0;
+  const { dist, steps } = qiPaths(M);
+  const open = [...M.nodes.values()].filter((n) => n.state?.state === 'open').map((n) => {
+    const cur = n.state.currentProgress || 0, req = n.type?.requiredProgress || 0, ext = S.qiExt?.get(n.id);
+    const left = Math.max(0, req - cur), move = n.id === M.cur ? 0 : dist.get(n.id);
+    const per = ext?.prog || null, cost = ext?.cost || null;
+    const can = cost && move != null ? Math.max(0, Math.floor((ap - move) / cost)) : null;
+    return { n, cur, req, left, move, steps: steps.get(n.id), per, cost, can, need: per ? Math.ceil(left / per) : null, star: n.state?.indicator?.value && n.state.indicator.value !== 'none' };
+  }).sort((a, b) => b.star - a.star || (a.move ?? 1e9) - (b.move ?? 1e9) || a.left - b.left);
+  let h = `<h4>Situace na mapě QI <span class="muted">(${M.live ? 'živě' : 'otevřeno'} ${new Date(M.live || M.t).toLocaleTimeString(LOC(), { hour: '2-digit', minute: '2-digit' })})</span></h4>`;
+  if (!open.length) return h + '<p class="muted">Žádný otevřený uzel.</p>';
+  h += `<table><thead><tr><th>Uzel</th><th>Typ</th><th>Postup</th><th class="num">Hráčů</th><th class="num" title="Kolik akcí stojí cesta z uzlu, kde stojíte">Cesta</th><th class="num" title="Akce na jeden boj / dar a kolik postupu přinese (po otevření uzlu ve hře)">Za akci</th><th title="Kolik bojů stihnete s akcemi, které máte (po cestě)">S vašimi akcemi</th></tr></thead><tbody>${open.map((x) =>
+    `<tr class="${x.n.id === M.cur ? 'me' : ''}"><td>${x.star ? '⭐ ' : ''}${x.n.id === M.cur ? '👤 ' : ''}<b>${esc(x.n.id)}</b></td><td>${qiNodeType(x.n)}</td>
+      <td><b>${fmt(x.cur)}</b>/${fmt(x.req)} <span class="muted">(chybí ${fmt(x.left)}${x.need != null ? `, ~${fmt(x.need)}×` : ''})</span></td><td class="num">${fmt(x.n.state.playersCount || 0)}</td>
+      <td class="num">${x.n.id === M.cur ? 'tady' : x.move != null ? `${fmt(x.move)} <span class="muted">(${x.steps}×)</span>` : '–'}</td>
+      <td class="num">${x.cost ? `${fmt(x.cost)} → +${fmt(x.per)}` : '<span class="muted" title="Otevřete uzel ve hře">?</span>'}</td>
+      <td>${x.move != null && ap < x.move ? 'nedojdete' : x.can != null ? (x.can > 0 ? `<b>${fmt(Math.min(x.can, x.need ?? x.can))}×</b>${x.need != null ? ` <span class="muted">(potřeba ${fmt(x.need)}×)</span>` : ''}` : 'na boj nestačí') : ''}</td></tr>`).join('')}</tbody></table>
+    <p class="muted">Vaše akce: ${fmt(ap)}. ⭐ = cíl označený vedením cechu, 👤 = tady stojíte. Cenu boje a postup za něj hra pošle po otevření uzlu (klik na uzel ve hře). Postup se aktualizuje živě.</p>`;
+  return h;
+}
 function viewQI() {
   const r = S.resources, now = nowServer();
   let h = '';
@@ -403,6 +488,7 @@ function viewQI() {
     ${tile('Měna QI', r.guild_raids_currency != null ? fmt(r.guild_raids_currency) : '–', '')}
     ${tile('Produkce v QI', next ? (next.at > now ? 'za ' + dur(next.at - now) : 'hotová') : '–', '')}
   </div>`;
+  h += qiMapHtml();
   h += qiProdHtml(now);
   h += qiPassHtml(now);
   h += `<h4>Armáda v QI</h4><table><thead><tr><th>Útok útočníka</th><th>Obrana útočníka</th><th>Útok obránce</th><th>Obrana obránce</th></tr></thead>
@@ -600,5 +686,128 @@ function viewShop() {
         <td class="num">${r.left === Infinity ? '' : fmt(r.left)}</td>
         <td>${r.sold ? 'vyprodáno' : r.locked ? `🔒 ${r.needs.filter((n) => n.have < n.need).map((n) => `${esc(n.label)} ${fmt(n.have)}/${fmt(n.need)}`).join(', ')}` : r.can > 0 ? '✓' : r.canB > 0 ? 'jen s odměnou GBG' : 'málo měny'}</td></tr>`).join('')}</tbody></table>
     <p class="muted">Zeleně si můžete koupit hned, oranžově až s odměnou za umístění v GBG. Ceny se slevou, jen když se obchod obnoví do 24 h (jako ve hře).</p>`;
+  return h;
+}
+
+// ===================== Vztahy: kdo vám oplácí pomoc =====================
+// Z historie radnice (kdo vás motivoval, kdo seděl ve vaší hospodě), z vašich vlastních akcí (motivace, návštěva hospody,
+// vklady do cizích VB) a z pořadí vašich VB (kdo vkládal k vám). Vše jen čtené, uložené v prohlížeči pro každý svět.
+const SOC_KEY = 'foeReaderSocial', SOC_DAYS = 60;
+let socCache = null, socSel = { days: 30, who: 'friends' };
+function socLoad() {
+  if (socCache) return socCache;
+  try { socCache = JSON.parse(localStorage.getItem(SOC_KEY) || '{}'); } catch { socCache = {}; }
+  socCache.p ||= {}; socCache.ev ||= []; socCache.tv ||= [];
+  return socCache;
+}
+let socSaveT = null;
+function socSave() {
+  clearTimeout(socSaveT);
+  socSaveT = setTimeout(() => {
+    const v = socLoad(), cut = Date.now() - SOC_DAYS * 86400e3;
+    for (const p of Object.values(v.p)) for (const k of ['mIn', 'mOut', 'tIn', 'tOut']) if (p[k]) p[k] = p[k].filter((t) => t > cut);
+    v.ev = v.ev.slice(-3000); v.tv = v.tv.slice(-1000);
+    try { localStorage.setItem(SOC_KEY, JSON.stringify(v)); } catch { /* ignore */ }
+  }, 500);
+}
+function socP(pid, name, op) {
+  const v = socLoad();
+  const p = (v.p[pid] ||= {});
+  if (name) p.n = name;
+  if (op) { if (op.is_friend != null) p.fr = !!op.is_friend; if (op.is_guild_member != null) p.gu = !!op.is_guild_member; if (op.is_neighbor != null) p.nb = !!op.is_neighbor; }
+  return p;
+}
+// „today at 9:58 pm“, „dnes v 18:57 hod“, „včera v …“ → přibližný čas události
+function socWhen(e, live) {
+  if (live) return Date.now();
+  const d = String(e.date || '').toLowerCase();
+  if (/today|dnes|dziś|heute|aujourd/.test(d)) return Date.now();
+  if (/yesterday|včera|wczoraj|gestern|hier/.test(d)) return Date.now() - 86400e3;
+  return Date.now() - 2 * 86400e3;
+}
+function socEvent(e, live) {
+  const op = e.other_player, pid = op?.player_id;
+  if (pid == null || e.id == null) return;
+  const v = socLoad();
+  socP(pid, op.name, op); // jméno a vztah (přítel / cech / soused) i z ostatních událostí
+  if (v.ev.includes(e.id)) return;
+  let k = null;
+  if (e.type === 'social_interaction' && /motivate|polish|polivate/.test(e.interaction_type || '') && !/failed/.test(e.interaction_type || '')) k = 'mIn';
+  else if (e.type === 'friend_tavern_sat_down') k = 'tIn';
+  if (!k) return;
+  v.ev.push(e.id);
+  (socP(pid, op.name, op)[k] ||= []).push(socWhen(e, live));
+  socSave();
+}
+// moje motivace (requestData = [hráč, …])
+function socMyMotivate(pid) {
+  if (typeof pid !== 'number') return;
+  (socP(pid, S.players.get(pid)?.name)).mOut ||= [];
+  socP(pid).mOut.push(Date.now());
+  socSave();
+}
+// moje návštěvy hospod: hospoda přešla do stavu „navštíveno“ s novým časem další návštěvy
+function socTaverns(list) {
+  const v = socLoad();
+  for (const t of list || []) {
+    if (t.state !== 'alreadyVisited' || t.ownerId == null || !t.nextVisitTime) continue;
+    const key = `${t.ownerId}:${t.nextVisitTime}`;
+    if (v.tv.includes(key)) continue;
+    v.tv.push(key);
+    (socP(t.ownerId, S.players.get(t.ownerId)?.name).tOut ||= []).push(Date.now());
+  }
+  socSave();
+}
+// FP: cizí vklady do mých VB (z pořadí) a moje vklady do cizích (z požadavku na vklad)
+function socGbIn(rows, entityId) {
+  const e = S.entities.get(entityId);
+  if (!e) return;
+  for (const r of rows || []) {
+    const pid = r.player?.player_id;
+    if (pid == null || pid === myId() || !(r.forge_points > 0)) continue;
+    const p = socP(pid, r.player.name);
+    (p.gIn ||= {})[`${entityId}:${e.level}`] = r.forge_points;
+  }
+  socSave();
+}
+function socGbOut(ownerId, entityId, level, fp) {
+  if (typeof ownerId !== 'number' || !(fp > 0)) return;
+  const p = socP(ownerId, S.players.get(ownerId)?.name);
+  const k = `${entityId}:${level}`;
+  (p.gOut ||= {})[k] = (p.gOut[k] || 0) + fp;
+  socSave();
+}
+function viewSocial() {
+  const v = socLoad(), cut = Date.now() - socSel.days * 86400e3;
+  const cnt = (a) => (a || []).filter((t) => t > cut).length;
+  const sum = (o) => Object.values(o || {}).reduce((a, x) => a + x, 0);
+  const rel = (pid, p) => {
+    const sp = S.players.get(+pid) || {};
+    return { fr: sp.friends || p.fr, gu: sp.guildMembers || p.gu, nb: sp.neighbours || p.nb };
+  };
+  const rows = Object.entries(v.p).map(([pid, p]) => {
+    const r = rel(pid, p);
+    return { pid: +pid, name: p.n || S.players.get(+pid)?.name || `#${pid}`, ...r, mIn: cnt(p.mIn), mOut: cnt(p.mOut), tIn: cnt(p.tIn), tOut: cnt(p.tOut), gIn: sum(p.gIn), gOut: sum(p.gOut) };
+  });
+  // přátelé ze seznamu, se kterými se nic neděje
+  for (const [pid, sp] of S.players) if (sp.friends && !v.p[pid]) rows.push({ pid, name: sp.name || `#${pid}`, fr: true, gu: sp.guildMembers, nb: sp.neighbours, mIn: 0, mOut: 0, tIn: 0, tOut: 0, gIn: 0, gOut: 0 });
+  const sel = rows.filter((r) => (socSel.who === 'all' || (socSel.who === 'friends' && r.fr) || (socSel.who === 'guild' && r.gu)) && r.pid !== myId()
+    && (r.fr || r.mIn || r.mOut || r.tIn || r.tOut || r.gIn || r.gOut));
+  for (const r of sel) { r.give = r.mIn + r.tIn; r.take = r.mOut + r.tOut; r.bal = r.give - r.take; }
+  sel.sort((a, b) => a.bal - b.bal || a.give - b.give || a.name.localeCompare(b.name));
+  const btn = (k, val, l) => `<button class="fbtn ${socSel[k] === val ? 'on' : ''}" data-soc="${k}:${val}">${l}</button>`;
+  let h = `<p class="muted">Kdo vám pomáhá a komu pomáháte vy: motivace, posezení v hospodě a FP do Velkých budov. Sbírá se z historie radnice (otevřete ji ve hře), z vašich akcí a z pořadí vašich VB – od instalace této verze, v tomto prohlížeči.</p>
+    <div class="cfg">${btn('who', 'friends', 'Přátelé')}${btn('who', 'guild', 'Cech')}${btn('who', 'all', 'Všichni')} · ${btn('days', 7, '7 dní')}${btn('days', 30, '30 dní')}${btn('days', 60, '60 dní')}</div>`;
+  if (!sel.length) return h + '<p class="muted">Zatím žádná data – otevřete ve hře historii událostí na radnici a seznam přátel.</p>';
+  const none = sel.filter((r) => r.fr && !r.give && !r.take && !r.gIn && !r.gOut);
+  const act = sel.filter((r) => !none.includes(r));
+  h += `<table><thead><tr><th>Hráč</th><th class="num" title="Kolikrát vás motivoval">Motivoval vás</th><th class="num" title="Kolikrát jste ho motivovali vy">Vy jeho</th><th class="num" title="Kolikrát seděl ve vaší hospodě">V hospodě u vás</th><th class="num" title="Kolikrát jste seděli v jeho hospodě">Vy u něj</th><th class="num" title="FP do vašich VB (podle pořadí, které jste viděli)">FP k vám</th><th class="num" title="Vaše FP do jeho VB">FP od vás</th><th>Bilance</th></tr></thead><tbody>${act.map((r) => {
+    const st = r.take && !r.give ? ['loss', 'neoplácí'] : r.give > r.take * 2 && r.give >= 3 ? ['safe', 'pomáhá víc'] : ['', ''];
+    return `<tr class="${st[0]}"><td>${esc(r.name)} <span class="muted">${[r.gu && 'cech', r.fr && 'přítel', r.nb && 'soused'].filter(Boolean).join(', ')}</span></td>
+      <td class="num">${r.mIn || ''}</td><td class="num">${r.mOut || ''}</td><td class="num">${r.tIn || ''}</td><td class="num">${r.tOut || ''}</td>
+      <td class="num">${r.gIn ? fmt(r.gIn) : ''}</td><td class="num">${r.gOut ? fmt(r.gOut) : ''}</td><td>${st[1] ? `<b>${st[1]}</b> ` : ''}<span class="muted">${r.bal > 0 ? '+' : ''}${r.bal}</span></td></tr>`;
+  }).join('')}</tbody></table>`;
+  if (none.length) h += `<p><b>Přátelé bez jakékoli interakce</b> (${none.length}): <span class="muted">${none.slice(0, 60).map((r) => esc(r.name)).join(', ')}${none.length > 60 ? ' …' : ''}</span></p>`;
+  h += '<p class="muted">Bilance = (motivace + hospoda od něj) − (od vás). Červeně hráči, kterým pomáháte, ale nic nevrací. Historie radnice ukazuje jen posledních pár dní – čím častěji ji otevřete, tím přesnější čísla.</p>';
   return h;
 }

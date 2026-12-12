@@ -1154,7 +1154,7 @@ function timeChecks() {
     const groups = new Map();
     for (const e of S.entities.values()) {
       const at = e.state?.__class__ === 'ProducingState' ? e.state.next_state_transition_at : null;
-      if (!passed(at)) continue;
+      if (!passed(at) || shortProd(e)) continue;
       const k = Math.ceil(at / 60);
       groups.set(k, (groups.get(k) || 0) + 1);
     }
@@ -1164,13 +1164,20 @@ function timeChecks() {
   if (cfg.prodOutpost) {
     // Známe-li budovy osady (po jejím otevření), hlásíme přesně; jinak jen podle časovače.
     for (const [known, m] of Object.entries(S.gridMap || {})) {
-      const done = [...m.entities.values()].filter((e) => e.state?.__class__ === 'ProducingState' && passed(e.state.next_state_transition_at));
+      // krátké výroby (např. jednotky v QI za 1 s) hráč vybírá hned sám – na ty neupozorňovat
+      const done = [...m.entities.values()].filter((e) => e.state?.__class__ === 'ProducingState' && passed(e.state.next_state_transition_at) && !shortProd(e));
       if (done.length) alert('prod', `${GRID[known] || known}: hotovo ${done.length} ${done.length === 1 ? 'budova' : done.length < 5 ? 'budovy' : 'budov'} (${resList(sumProducts(done))}).`);
     }
     for (const t of S.timers) {
       if (t.type === 'outpostProduction' && !S.gridMap?.[t.gridId] && passed(t.at)) alert('prod', `${GRID[t.gridId] || t.gridId}: produkce je hotová.`);
     }
   }
+}
+// Výroba kratší než 5 minut (vojáci v QI, rychlé produkce) – hráč je u ní a vybere ji sám.
+function shortProd(e) {
+  const st = e.state || {};
+  const t = st.productionOption?.time ?? st.current_product?.production_time;
+  return t != null && t < 300;
 }
 setInterval(timeChecks, 5000);
 

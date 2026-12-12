@@ -970,6 +970,21 @@ const tests = {
       if (!re.test(r)) throw new Error(re + ' :: ' + r.slice(0, 800));
     return errors;
   },
+  async 'Upozornění: krátká výroba v QI (vojáci za 1 s) se nehlásí, dlouhá ano'() {
+    const { pg, errors } = await page([startup()]);
+    const r = await pg.evaluate(() => {
+      const now = Math.floor(Date.now() / 1000) - 2;
+      const ent = (id, time) => [id, { id, type: 'generic_building', state: { __class__: 'ProducingState', next_state_transition_at: now, productionOption: { time, products: [] } } }];
+      S.gridMap = { guild_raids: { entities: new Map([ent(1, 1)]) } };
+      S.alerts = []; lastCheck = now - 10; timeChecks();
+      const a = S.alerts.filter((x) => x.kind === 'prod').length;
+      S.gridMap = { guild_raids: { entities: new Map([ent(2, 3600)]) } };
+      lastCheck = now - 10; timeChecks();
+      return { a, b: S.alerts.filter((x) => x.kind === 'prod').map((x) => x.text) };
+    });
+    if (r.a !== 0 || r.b.length !== 1) throw new Error(JSON.stringify(r));
+    return errors;
+  },
   async 'Nová verze: odznak u ℹ️ a odkaz ke stažení'() {
     const { pg, errors } = await page([startup()]);
     const none = await pg.evaluate(() => document.querySelector('#foe-reader-host').shadowRoot.querySelector('[data-ico="about"] .bdg'));

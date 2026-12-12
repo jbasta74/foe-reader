@@ -5,3 +5,4 @@
 - Událost: přehled úkolů události a minivýzvy (kolik splněno, další odměna), denní výzva, liga (kolik bodů chybí do další) a měny události.
 - Nová záložka 🛍️ Obchod: k otevřenému obchodu ve hře (událost, GBG, antikvář…) ukáže, co si můžete dovolit a kolik kusů, co je vyprodané a co zamčené (postup odemčení); u obchodu GBG připočte odměnu za současné umístění cechu.
 - Událost: u novějších událostí (liga podle podílu hráčů) ukazuje, kolik procent nejlepších hráčů světa postupuje do další ligy.
+- Upozornění na hotovou výrobu se nehlásí u výrob kratších než 5 minut (např. vojáci v QI za 1 s) – ty vybíráte hned sami.

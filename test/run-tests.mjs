@@ -1042,7 +1042,7 @@ const tests = {
   },
   async 'Mini okno: cíle cechu 🎯 (signály ze hry) s odpočtem a 🏁 závodem'() {
     const now = Math.floor(Date.now() / 1000);
-    const bg = { map: { id: 'volcano_archipelago', provinces: [{ id: 1, ownerId: 9 }, { id: 2, ownerId: 8, lockedUntil: now + 300, isAttackBattleType: true }, { id: 3, ownerId: 7 }, { id: 4, ownerId: 8, lockedUntil: now + 7200 }, { id: 5, ownerId: 7 }] },
+    const bg = { map: { id: 'volcano_archipelago', provinces: [{ id: 1, ownerId: 9 }, { id: 2, ownerId: 8, lockedUntil: now + 300, isAttackBattleType: true, conquestProgress: [{ participantId: 9, progress: 40, maxProgress: 80 }, { participantId: 7, progress: 12, maxProgress: 80 }] }, { id: 3, ownerId: 7 }, { id: 4, ownerId: 8, lockedUntil: now + 7200 }, { id: 5, ownerId: 7 }] },
       battlegroundParticipants: [{ participantId: 7, clan: { name: 'Cech A' } }, { participantId: 8, clan: { name: 'Cech B' } }, { participantId: 9, clan: { name: 'My' }, signals: [{ provinceId: 2, signal: 'focus' }] }], currentParticipantId: 9 };
     const { pg, errors } = await page([startup(), msg('GuildBattlegroundService.getBattleground', bg),
       msg('GuildBattlegroundSignalsService.updateSignal', { provinceId: 4, signal: 'focus' }, 'ws'), msg('GuildBattlegroundSignalsService.updateSignal', { provinceId: 5, signal: 'ignore' }, 'ws')]);
@@ -1055,7 +1055,7 @@ const tests = {
       openTabWin('w_gbg');
       return { t, win: tabWins.has('w_gbg'), inBar: tabVisible('w_gbg') };
     });
-    if (!/🎯 ⚔ Cech B za [45] min .* 🏁 1 🎯 🛡 Cech B za (1 h 59 min|2 h) .* nesousedí .*✋ 🛡 .*Cech A/.test(r.t)) throw new Error(r.t);
+    if (!/🎯 ⚔ Cech B za [45] min .*👤 40 \/80 Cech A 12 \/80 🏁 1 🎯 🛡 Cech B za (1 h 59 min|2 h) .* nesousedí .*✋ 🛡 .*Cech A/.test(r.t)) throw new Error(r.t);
     if (!r.win || r.inBar) throw new Error('mini okno: ' + JSON.stringify(r));
     return errors;
   },

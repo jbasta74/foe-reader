@@ -194,11 +194,18 @@ function viewGbgWatch() {
   const foc = provs.filter((p) => tg.focus.has(p.id ?? 0)).map(row).sort(sort);
   const mine = provs.filter((p) => watch.has(p.id ?? 0) && !tg.focus.has(p.id ?? 0)).map(row).sort(sort);
   const blk = provs.filter((p) => tg.ignore.has(p.id ?? 0)).map(row).sort(sort);
+  // postup bojů: náš (s přírůstkem za 5 min) a nejsilnější další cech; u naší provincie útočníci červeně
+  const progHtml = (x) => {
+    const cs = (x.p.conquestProgress || []).filter((c) => c.progress > 0).sort((a, b) => b.progress / b.maxProgress - a.progress / a.maxProgress);
+    const mine = cs.find((c) => c.participantId === me), others = cs.filter((c) => c.participantId !== me);
+    const one = (c, cls) => { const g = gain(x.id, c.participantId, 5); return `<span class="${cls}">${c.participantId === me ? '👤' : esc(pname(c.participantId))} <b>${fmt(c.progress)}</b>/${fmt(c.maxProgress)}${g > 0 ? ` <span class="muted">+${fmt(g)}/5 min</span>` : ''}</span>`; };
+    return [mine && one(mine, 'ok'), ...others.slice(0, x.own ? 3 : 1).map((c) => one(c, 'hi')), others.length > (x.own ? 3 : 1) ? `<span class="muted">+${others.length - (x.own ? 3 : 1)}</span>` : ''].filter(Boolean).join('<br>');
+  };
   const tr = (x, mark) => `<tr class="${x.left > 0 && x.left < 600 ? 'short' : x.left <= 0 && !x.own ? 'safe' : ''}"><td>${mark} ${btype(x.p)} <b>${esc(provLabel(x.id))}</b></td><td>${x.own ? '👤 náš cech' : esc(pname(x.p.ownerId))}</td>
-      <td class="num">${x.left > 0 ? `za <b>${dur(x.left)}</b>` : x.own ? '' : '<b>teď</b>'}</td><td class="num">${attrCell(x.p, x.own, !!x.p.isSpawnSpot, now)}</td>
+      <td class="num">${x.left > 0 ? `za <b>${dur(x.left)}</b>` : x.own ? '' : '<b>teď</b>'}</td><td class="num">${attrCell(x.p, x.own, !!x.p.isSpawnSpot, now)}</td><td style="white-space:nowrap">${progHtml(x)}</td>
       <td>${!x.near && !x.own ? '<span class="muted" title="Nesousedí s žádnou naší provincií">nesousedí</span> ' : ''}${x.rivals.length ? `<span class="hi" title="${esc('S cílem sousedí i: ' + x.rivals.map(pname).join(', '))}">🏁 ${x.rivals.length}</span>` : ''}</td></tr>`;
   if (!foc.length && !mine.length && !blk.length) return '<p class="muted">Vedení cechu zatím neoznačilo žádný cíl (🎯 terč ve hře). Vlastní provincie můžete sledovat ★ v záložce GBG.</p>';
-  return `<table class="prov"><thead><tr><th>Provincie</th><th>Vlastník</th><th class="num">Odemčeno</th><th class="num">Opotř.</th><th></th></tr></thead><tbody>
+  return `<table class="prov"><thead><tr><th>Provincie</th><th>Vlastník</th><th class="num">Odemčeno</th><th class="num">Opotř.</th><th title="Postup bojů: náš (zeleně, s přírůstkem za 5 minut) a ostatních cechů (červeně)">Postup</th><th></th></tr></thead><tbody>
     ${foc.map((x) => tr(x, '🎯')).join('')}${mine.map((x) => tr(x, '★')).join('')}${blk.map((x) => tr(x, '✋')).join('')}</tbody></table>
-    <p class="muted">🎯 = cíl označený vedením cechu ve hře, ★ = vaše sledovaná, ✋ = blokovaná (neútočit). 🏁 = s provincií sousedí i jiný cech – o odemknutí se závodí (jména po najetí myší). Oranžově odemknutí do 10 minut.</p>`;
+    <p class="muted">🎯 = cíl označený vedením cechu ve hře, ★ = vaše sledovaná, ✋ = blokovaná (neútočit). Postup: 👤 náš (+ přírůstek za 5 min), červeně ostatní cechy. 🏁 = s provincií sousedí i jiný cech – o odemknutí se závodí (jména po najetí myší). Oranžově odemknutí do 10 minut.</p>`;
 }

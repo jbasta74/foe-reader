@@ -189,6 +189,13 @@ const H = {
     if (Array.isArray(d)) S.otherGBs = { list: d, time: Date.now() };
   },
   // --- GBG (struktura podle FoE Helperu, ověřit na logu) ---
+  // Cíl / blokace provincie nastavené vedením cechu (živě přes WebSocket); v provincii je nejvýš jeden signál.
+  'GuildBattlegroundSignalsService.updateSignal'(d) {
+    const me = gbgMe(), own = (S.gbg?.battlegroundParticipants || []).find((p) => p.participantId === me);
+    if (!own || !d) return;
+    own.signals = (own.signals || []).filter((x) => (x.provinceId || 0) !== (d.provinceId || 0));
+    if (d.signal) own.signals.push({ provinceId: d.provinceId || 0, signal: d.signal });
+  },
   'GuildBattlegroundService.getBattleground'(d) {
     // Hra mapu posílá při vstupu do GBG – okno GBG se může otevřít samo (jen při novém vstupu, ne při každém obnovení).
     if (cfg.gbgPopup && Date.now() - (S.gbgSeenAt || 0) > 180000) setTimeout(() => openTabWin('gbg'), 50);
@@ -748,7 +755,7 @@ window.addEventListener('message', (ev) => {
 // ===================== Upozornění =====================
 const CFG_KEY = 'foeReaderSettings', WATCH_KEY = 'foeReaderWatch';
 const CFG_DEFAULT = {
-  sound: true, gbgAttack: true, gbgWatch: true, gbgWatchLead: 1,
+  sound: true, gbgAttack: true, gbgWatch: true, gbgWatchLead: 1, gbgFocusAlert: true,
   tavFree: true, tavAgain: true, tavOwnFull: true, prodOn: true, prodMin: 20, prodOutpost: true,
   arcFactor: 'arc', // 'arc' = podle bonusu vlastní Archy (mění se samo), jinak pevné číslo
   tradeOn: true, tradeSound: false, tradeExpired: true, gbContribOn: true,
@@ -815,6 +822,19 @@ setInterval(() => { const st = globalThis.FOE_STATS; if (st?.ready() && st.folde
 const watchKey = () => (S.gbg ? `${S.gbg.map?.id}|${S.gbg.endsAt}` : null);
 function loadWatch() {
   try { const w = JSON.parse(localStorage.getItem(WATCH_KEY) || '{}'); return new Set(w.key === watchKey() ? w.ids : []); } catch { return new Set(); }
+}
+// Cíle cechu v GBG (terč ve hře): signály našeho cechu – 'focus' = cíl 🎯, 'ignore' = blokovaná provincie ✋.
+function gbgTargets() {
+  const me = gbgMe(), own = (S.gbg?.battlegroundParticipants || []).find((p) => p.participantId === me);
+  const focus = new Set(), ignore = new Set();
+  for (const sg of own?.signals || []) (sg.signal === 'focus' ? focus : sg.signal === 'ignore' ? ignore : new Set()).add(sg.provinceId || 0);
+  return { focus, ignore };
+}
+// Provincie, na jejichž odemčení se upozorňuje: moje ★ a cíle cechu 🎯 (lze vypnout).
+function alertWatch() {
+  const w = loadWatch();
+  if (cfg.gbgFocusAlert !== false) for (const id of gbgTargets().focus) w.add(id);
+  return w;
 }
 function saveWatch(set) { try { localStorage.setItem(WATCH_KEY, JSON.stringify({ key: watchKey(), ids: [...set] })); } catch { /* ignore */ } }
 
@@ -1042,7 +1062,7 @@ const sysScheduled = new Map(); // klíč -> čas (ms)
 function syncWatchAlarms() {
   const want = new Map();
   if (cfg.sysWatch && cfg.gbgWatch && S.gbg) {
-    const lead = Math.max(0, +cfg.gbgWatchLead || 0) * 60, now = nowServer(), watch = loadWatch();
+    const lead = Math.max(0, +cfg.gbgWatchLead || 0) * 60, now = nowServer(), watch = alertWatch();
     for (const p of S.gbg.map?.provinces || []) {
       const id = p.id ?? 0;
       if (!watch.has(id) || !p.lockedUntil || p.lockedUntil <= now) continue;
@@ -1164,7 +1184,7 @@ function timeChecks() {
   if (cfg.gbgWatch && S.gbg) {
     // Hlásí se jednou za každé zamčení – i když je provincie označena až v posledních minutách.
     const lead = Math.max(0, +cfg.gbgWatchLead || 0) * 60;
-    const watch = loadWatch();
+    const watch = alertWatch();
     for (const p of S.gbg.map?.provinces || []) {
       const id = p.id ?? 0;
       if (!watch.has(id) || !p.lockedUntil) continue;

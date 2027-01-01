@@ -349,7 +349,7 @@ const TABS = [
   ['boost', 'Bonusy', viewBoosts], ['gbg', 'GBG', viewGBG], ['ge', 'Expedice', viewGE], ['qi', 'QI', viewQI], ['tav', 'Hospody', viewTaverns],
   ['inc', 'Příhody', viewIncidents], ['neg', 'Vyjednávání', viewNego], ['map', 'Mapa', viewMap], ['stat', 'Statistiky', viewStats], ['res', 'Suroviny', viewResources], ['stock', 'Sklad', viewStock], ['tech', 'Výzkum', viewResearch], ['lvl', 'Úrovně VB', viewGbLevels], ['inv', 'Investice', viewInvest], ['trh', 'Trh', viewMarket], ['shop', 'Obchod', viewShop], ['soc', 'Vztahy', viewSocial], ['ally', 'Spojenci', viewAllies], ['osada', 'Osada', viewSettlement], ['ev', 'Událost', viewEvent], ['mg', 'Minihra', viewMinigame], ['log', 'Log', viewLog], ['alerts', '🔔', viewAlerts], ['about', 'ℹ️', viewAbout],
   // mini okna – jen jako samostatná okna (ne v liště); otevírají se tlačítkem v záložce nebo samy (ℹ️ → Mini okna)
-  ['w_gbg', '🎯 Sledované provincie', viewGbgWatch], ['w_qi', '⚛️ QI situace', () => qiMapHtml()], ['w_ev', '📜 Úkoly události', () => evOverviewHtml() || '<p class="muted">Úkoly události se ukážou po načtení hry, když událost běží.</p>'],
+  ['w_gbg', '🎯 Cíle GBG', viewGbgWatch], ['w_qi', '⚛️ QI situace', () => qiMapHtml()], ['w_ev', '📜 Úkoly události', () => evOverviewHtml() || '<p class="muted">Úkoly události se ukážou po načtení hry, když událost běží.</p>'],
 ];
 let tab = 'gb';
 let open = false;

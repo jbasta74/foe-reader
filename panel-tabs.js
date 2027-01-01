@@ -10,7 +10,7 @@ function viewAlerts() {
   const ICON = { gbg: '⚔️', tav: '🍺', prod: '🏭', trade: '🤝', gb: '🏛️', lim: '⏳', msg: '✉️', ev: '⏰' };
   const cfgHtml = `<div class="cfg">
       <div>${chk('sound', 'Zvuk')} <button data-act="testsound">Vyzkoušet zvuk</button></div>
-      <div><b>GBG:</b> ${chk('gbgAttack', 'útok na naše provincie / ztráta')} ${chk('gbgWatch', 'sledované provincie')} ${num('gbgWatchLead', 'min předem')}</div>
+      <div><b>GBG:</b> ${chk('gbgAttack', 'útok na naše provincie / ztráta')} ${chk('gbgWatch', 'sledované provincie (★ moje')} ${chk('gbgFocusAlert', 'i cíle cechu 🎯)')} ${num('gbgWatchLead', 'min předem')}</div>
       <div><b>Hospody:</b> ${chk('tavFree', 'uvolněná židle')} ${chk('tavAgain', 'znovu k návštěvě')} ${chk('tavOwnFull', 'moje hospoda plná')}</div>
       <div><b>Obchod:</b> ${chk('tradeOn', 'někdo vzal moji nabídku')} ${chk('tradeSound', 'se zvukem')} ${chk('tradeExpired', 'vypršené nabídky')}</div>
       <div><b>Oznámení Chromu:</b> ${chk('sysWatch', 'sledované provincie ☆')} ${chk('sysUrgent', 'útok na naše provincie')} ${chk('sysMsg', 'zprávy')} ${chk('sysProd', 'hotová produkce')} ${chk('sysLim', 'limitované budovy')} ${chk('sysTav', 'hospody')} ${chk('sysTrade', 'obchod')} ${chk('sysEv', 'konec expedice / QI')} <button data-act="systest">Vyzkoušet</button></div>

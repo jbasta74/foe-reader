@@ -1242,4 +1242,13 @@ globalThis.FOE_I18N.pl = [
   ['⬇ CSV', '⬇ CSV'],
   ['Výsledky Ratingu jako CSV pro Excel (s ID budovy)', 'Wyniki Ratingu jako CSV do Excela (z ID budynku)'],
   ['Klik = označit řádek', 'Klik = oznacz wiersz'],
+  ['🎯 Cíle GBG', '🎯 Cele GBG'],
+  ['🎯 Cíle v okně', '🎯 Cele w oknie'],
+  ['Malé samostatné okno s cíli cechu (terč ve hře)', 'Małe osobne okno z celami gildii (tarcza w grze)'],
+  ['Vedení cechu zatím neoznačilo žádný cíl (🎯 terč ve hře). Vlastní provincie můžete sledovat ★ v záložce GBG.', 'Dowództwo gildii nie oznaczyło jeszcze żadnego celu (🎯 tarcza w grze). Własne prowincje możesz obserwować ★ w zakładce GBG.'],
+  ['🎯 = cíl označený vedením cechu ve hře, ★ = vaše sledovaná, ✋ = blokovaná (neútočit). 🏁 = s provincií sousedí i jiný cech – o odemknutí se závodí (jména po najetí myší). Oranžově odemknutí do 10 minut.', '🎯 = cel oznaczony przez dowództwo gildii w grze, ★ = obserwowana przez ciebie, ✋ = zablokowana (nie atakować). 🏁 = z prowincją graniczy też inna gildia – wyścig o odblokowanie (nazwy po najechaniu myszą). Na pomarańczowo odblokowanie w ciągu 10 minut.'],
+  ['Cíl cechu (terč ve hře)', 'Cel gildii (tarcza w grze)'],
+  ['Blokovaná (neútočit)', 'Zablokowana (nie atakować)'],
+  ['sledované provincie (★ moje', 'obserwowane prowincje (★ moje'],
+  ['i cíle cechu 🎯)', 'i cele gildii 🎯)'],
 ];

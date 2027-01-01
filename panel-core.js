@@ -192,6 +192,7 @@ const H = {
   'GuildBattlegroundService.getBattleground'(d) {
     // Hra mapu posílá při vstupu do GBG – okno GBG se může otevřít samo (jen při novém vstupu, ne při každém obnovení).
     if (cfg.gbgPopup && Date.now() - (S.gbgSeenAt || 0) > 180000) setTimeout(() => openTabWin('gbg'), 50);
+    if (cfg.gbgWatchWin && Date.now() - (S.gbgSeenAt || 0) > 180000) setTimeout(() => openTabWin('w_gbg'), 60);
     S.gbgSeenAt = Date.now();
     S.gbg = d;
     if (d?.currentPlayerParticipant?.attrition) S.attrition = d.currentPlayerParticipant.attrition;
@@ -238,6 +239,11 @@ const H = {
     guildPut(d.map((r) => ({ pid: r.player?.player_id, name: r.player?.name, geP: r.expeditionPoints || 0, geE: r.solvedEncounters || 0, geT: r.currentTrial || 0, geW: S.geWeek || null })));
   },
   // ---- Quantum Pass (pass QI): náhled = další odměna a body v aktuálním stupni (chodí s každou akcí v QI), přehled = všechny stupně ----
+  // Historičtí spojenci: celý seznam (okno spojenců ve hře) i jen ubytovaní; změny po povýšení / přidání.
+  'AllyService.getAllies'(d) { if (Array.isArray(d)) S.allies = new Map(d.map((a) => [a.id, a])); },
+  'AllyService.getAssignedAllies'(d) { if (Array.isArray(d)) { S.allies ||= new Map(); for (const a of d) S.allies.set(a.id, { ...(S.allies.get(a.id) || {}), ...a }); } },
+  'AllyService.updateAlly'(d) { const a = d?.ally || d; if (a?.id != null && a.allyId) (S.allies ||= new Map()).set(a.id, { ...(S.allies.get(a.id) || {}), ...a }); },
+  'AllyService.addAlly'(d) { const a = d?.ally || d; if (a?.id != null && a.allyId) (S.allies ||= new Map()).set(a.id, a); },
   // Obchody s předměty (události, GBG, antikvář …): sloty, ceny a postup odemčení – jen čtené.
   'ItemStoreService.getStore'(d) { if (Array.isArray(d?.slots)) S.store = { id: d.id, slots: d.slots, refreshAt: d.refresh?.refreshAt || null, prog: storeProg({}, d.unlockConditionsProgress), t: Date.now() }; },
   'ItemStoreService.refreshStore'(d) { if (Array.isArray(d?.slots)) S.store = { ...(S.store || {}), id: d.id, slots: d.slots, refreshAt: d.refresh?.refreshAt || S.store?.refreshAt || null, prog: storeProg(S.store?.prog || {}, d.unlockConditionsProgress), t: Date.now() }; },
@@ -270,6 +276,7 @@ const H = {
   // Mapa QI: uzly (stav, postup, hráči, cesty s cenou v akcích); postup přichází živě přes WebSocket.
   'GuildRaidsMapService.getOverview'(d) {
     if (!Array.isArray(d?.nodes)) return;
+    if (cfg.qiMapWin && Date.now() - (S.qiMap?.t || 0) > 180000) setTimeout(() => openTabWin('w_qi'), 60);
     S.qiMap = { cur: d.currentNode, nodes: new Map(d.nodes.map((n) => [n.id, n])), t: Date.now() };
   },
   'GuildRaidsMapService.updateNodeCurrentProgress'(d) {
@@ -643,6 +650,7 @@ function handleRequest(r) {
     const [eid, owner, level, fp] = r.requestData;
     if (owner !== myId()) { try { socGbOut(owner, eid, level, fp); } catch { /* ignore */ } }
   }
+  if (r?.requestClass === 'AllyService' && r.requestMethod === 'disband' && S.allies) S.allies.delete(r.requestData?.[0]);
   if (r?.requestClass === 'GuildRaidsMapService' && r.requestMethod === 'getNodeExtendedInfo' && typeof r.requestData?.[0] === 'string') S.qiExtReq = r.requestData[0];
   if (r?.requestClass === 'GuildRaidsMapService' && r.requestMethod === 'moveToNode' && typeof r.requestData?.[0] === 'string' && S.qiMap) S.qiMap.cur = r.requestData[0];
   if (r?.requestClass === 'ResearchService' && r.requestMethod === 'chooseBranch' && typeof r.requestData?.[0] === 'string') S.research.chosen.add(r.requestData[0]);
@@ -681,6 +689,9 @@ function handleMetadata(m) {
   if (/^research(?!_eras)/.test(m.metadataId || '') && Array.isArray(d)) S.research.meta = d;
   // Názvy provincií GBG přímo ze hry (metadata guild_battleground_maps, načítají se při otevření GBG)
   if (/^guild_battleground_maps/.test(m.metadataId || '')) { S.gbgMapsMeta = d; parseGbgMaps(d); }
+  // Historičtí spojenci: ceny úrovní (levelUpCosts), bonusy podle rarity a úrovně, maximální úroveň rarity
+  if (/^allies(?!_)/.test(m.metadataId || '') && Array.isArray(d)) S.allyMeta = new Map(d.filter((a) => a?.id).map((a) => [a.id, a]));
+  if (/^ally_rarities/.test(m.metadataId || '') && Array.isArray(d)) S.allyRar = new Map(d.map((r) => [r.id?.value ?? r.id, r]));
   S.metaRev++;
   const take = (o) => {
     if (!o || typeof o !== 'object') return;
@@ -743,6 +754,8 @@ const CFG_DEFAULT = {
   tradeOn: true, tradeSound: false, tradeExpired: true, gbContribOn: true,
   limOn: true, limLead: 24, limInv: true,
   hiddenTabs: [], // záložky vypnuté v Nastavení (ℹ️)
+  gbgWatchWin: false, qiMapWin: false, // mini okna otevírat samo
+  lowOn: false, lowGoods: 1000, // alarm zásob zboží
   gbCalcPopup: true,
   gbgPopup: true,
   sysWatch: true, sysUrgent: false, sysMsg: false, sysProd: false, sysLim: false, sysTav: false, sysTrade: false, // systémová oznámení Chromu // okno GBG se otevře samo při vstupu do GBG
@@ -793,6 +806,10 @@ function applySyncedCfg(nc) {
   cfgLast = cfgSnap(); saveCfgLocal(); renderTabs(); scheduleRender();
 }
 globalThis.FOE_STATS?.initSettings(cfg, applySyncedCfg);
+// Data panelu převzatá ze složky (jiný počítač): zahodit mezipaměti a překreslit.
+globalThis.FOE_STATS?.onExtraImport?.(() => { try { invCache = null; socCache = null; } catch { /* ignore */ } render(); });
+// Investice, vztahy, plány … se do složky zapisují i bez nových statistik – každých 10 minut.
+setInterval(() => { const st = globalThis.FOE_STATS; if (st?.ready() && st.folder().name && st.folder().perm === 'granted') st.sync(); }, 600000);
 
 // Sledované provincie – platí pro jednu bitvu (mapa + konec sezóny).
 const watchKey = () => (S.gbg ? `${S.gbg.map?.id}|${S.gbg.endsAt}` : null);
@@ -1099,8 +1116,24 @@ function fullChecks() {
   chk('guild_expedition_attempt', 'Pokusy expedice', S.ge?.ov?.state ? S.ge.ov.state === 'active' : undefined);
   chk('pvp_arena_attempt', 'Pokusy v aréně PvP', true);
 }
+// Alarm zásob: zboží předchozího, vašeho a dalšího věku pod nastavenou hranicí (jednou, znovu až po doplnění nad hranici).
+const lowSeen = {};
+function lowChecks() {
+  if (!cfg.lowOn || !S.player?.era) return;
+  const lim = Math.max(1, +cfg.lowGoods || 0), me = ERAS.indexOf(S.player.era);
+  const low = [];
+  for (const [g, era] of S.goodsEra) {
+    const i = ERAS.indexOf(era);
+    if (i < me - 1 || i > me + 1 || S.resources[g] == null) continue;
+    const v = S.resources[g];
+    if (v >= lim) { lowSeen[g] = false; continue; }
+    if (!lowSeen[g]) { lowSeen[g] = true; low.push(`${resLabel(g)} ${fmt(v)}`); }
+  }
+  if (low.length) alert('ev', `Dochází zboží (pod ${fmt(lim)}): ${low.join(', ')}.`);
+}
 function endChecks(now) {
   fullChecks();
+  try { lowChecks(); } catch { /* ignore */ }
   if (!cfg.endOn) return;
   const lead = Math.max(0, +cfg.endLead || 0) * 3600, E = loadEnds();
   const chk = (k, have, txt) => {

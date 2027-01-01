@@ -312,7 +312,7 @@ function viewInvest() {
       safe: left != null && o.fp >= left, lost: o.rank0 && o.rank && o.rank > o.rank0 };
   }).sort((a, b) => (b.lost - a.lost) || (a.left ?? 1e15) - (b.left ?? 1e15));
   const sum = (k) => open.reduce((a, x) => a + (x[k] || 0), 0);
-  let h = `<p class="muted">Cizí VB, do kterých jste vložil FP. Úplný seznam se načte, když ve hře otevřete přehled svých příspěvků (u Velkých budov záložka investic); doplňuje se i každým vaším vkladem a otevřením cizí VB.${v.syncAt ? ` Seznam ze hry: ${new Date(v.syncAt).toLocaleString(LOC(), { day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' })}.` : ''}</p>`;
+  let h = `<p><button class="fbtn" data-act="stinvcsv">⬇ CSV</button></p><p class="muted">Cizí VB, do kterých jste vložil FP. Úplný seznam se načte, když ve hře otevřete přehled svých příspěvků (u Velkých budov záložka investic); doplňuje se i každým vaším vkladem a otevřením cizí VB.${v.syncAt ? ` Seznam ze hry: ${new Date(v.syncAt).toLocaleString(LOC(), { day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' })}.` : ''}</p>`;
   if (open.length) {
     h += `<p>Investováno <b>${fmt(sum('fp'))}</b> FP · odměny <b>${fmt(sum('rewardArc'))}</b> FP · zisk <b class="${sum('profit') >= 0 ? 'ok' : 'hi'}">${sum('profit') >= 0 ? '+' : ''}${fmt(sum('profit'))}</b> · medaile ${fmt(sum('medArc'))}</p>
       <table><thead><tr><th>Hráč</th><th>Budova</th><th>Chybí FP</th><th>Místo</th><th>Vklad</th><th>Odměna</th><th>Zisk</th><th>Stav</th></tr></thead><tbody>${

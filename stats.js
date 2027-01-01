@@ -103,13 +103,54 @@
     await w.write(JSON.stringify(obj));
     await w.close();
   }
+  // Další data panelu (localStorage tohoto světa) – jdou ve stejném souboru v D.extra = {klíč: {t, v}}.
+  // Změněná místně (jiný otisk než při poslední synchronizaci) vyhraje; jinak se převezme novější ze souboru.
+  const EXTRA_KEYS = ['foeReaderInvest', 'foeReaderSocial', 'foeReaderGbRes', 'foeReaderEvTempo', 'foeReaderPlans', 'foeReaderWatch', 'foeReaderProvNames', 'foeReaderGbUnlock', 'foeReaderIncidents', 'foeReaderGeChests'];
+  const EXTRA_SYNC = 'foeReaderExtraSync';
+  let onExtra = null;
+  const hash = (str) => { let h = 0; for (let i = 0; i < (str || '').length; i++) h = (h * 31 + str.charCodeAt(i)) | 0; return String(h); };
+  // Sloučení dvou verzí dat: objekty po klíčích, pole sjednotit (bez duplicit), u jednoduchých hodnot vyhrává místní.
+  function deepMerge(a, b, depth) {
+    if (Array.isArray(a) && Array.isArray(b)) { const seen = new Set(a.map((x) => JSON.stringify(x))); return [...a, ...b.filter((x) => !seen.has(JSON.stringify(x)))]; }
+    if (a && b && typeof a === 'object' && typeof b === 'object' && !Array.isArray(a) && !Array.isArray(b) && depth < 4) {
+      const o = { ...b };
+      for (const [k, v] of Object.entries(a)) o[k] = k in b ? deepMerge(v, b[k], depth + 1) : v;
+      return o;
+    }
+    return a ?? b;
+  }
+  function syncExtra(fileExtra) {
+    let seen; try { seen = JSON.parse(localStorage.getItem(EXTRA_SYNC) || '{}'); } catch { seen = {}; }
+    const out = { ...(D.extra || {}) }, imported = [];
+    for (const k of EXTRA_KEYS) {
+      let loc = null; try { loc = localStorage.getItem(k); } catch { /* ignore */ }
+      const f = fileExtra?.[k], locChanged = loc != null && hash(loc) !== seen[k];
+      const fileChanged = f?.v != null && hash(f.v) !== seen[k] && hash(f.v) !== hash(loc);
+      if (locChanged && fileChanged) {
+        // změna na obou stranách (např. první synchronizace druhého počítače): sloučit
+        let v = loc;
+        try { v = JSON.stringify(deepMerge(JSON.parse(loc), JSON.parse(f.v), 0)); localStorage.setItem(k, v); imported.push(k); } catch { /* necháme místní */ }
+        out[k] = { t: Date.now(), v };
+      } else if (locChanged) out[k] = { t: Date.now(), v: loc };
+      else if (f?.v != null && hash(f.v) !== hash(loc) && (f.t || 0) >= (out[k]?.t || 0)) {
+        try { localStorage.setItem(k, f.v); imported.push(k); } catch { /* plné */ }
+        out[k] = f;
+      } else if (loc != null && !out[k]) out[k] = { t: 0, v: loc };
+      if (out[k]?.v != null) seen[k] = hash(out[k].v);
+    }
+    D.extra = out;
+    try { localStorage.setItem(EXTRA_SYNC, JSON.stringify(seen)); } catch { /* ignore */ }
+    if (imported.length && onExtra) try { onExtra(imported); } catch { /* ignore */ }
+  }
   // Načte soubor ze složky, sloučí s místními daty a uloží výsledek zpět.
   async function syncFolder() {
     if (!D || !fs.handle || fs.busy) return false;
     if ((await perm(false)) !== 'granted') { changed(); return false; }
     fs.busy = true;
     try {
-      merge(D, await readFile(fileName));
+      const file = await readFile(fileName);
+      merge(D, file);
+      syncExtra(file?.extra);
       prune();
       await writeFile(fileName, D);
       if (settings.cfg) {
@@ -173,6 +214,8 @@
       v.name = snap.name || v.name; v.days[day] = snap; schedule();
     },
     onChange(f) { listeners.push(f); },
+    onExtraImport(f) { onExtra = f; },
+    extraKeys: () => EXTRA_KEYS.slice(),
     // --- složka ---
     folder: () => ({ supported: fsSupported(), name: fs.name, perm: fs.perm, last: fs.last, error: fs.error, busy: fs.busy, dirty }),
     async pickFolder() {

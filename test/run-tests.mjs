@@ -1040,6 +1040,59 @@ const tests = {
     if (r.join() !== '16052,8026,1934') throw new Error(r.join());
     return errors;
   },
+  async 'Mini okno: sledované provincie s odpočtem a 🏁 závodem'() {
+    const now = Math.floor(Date.now() / 1000);
+    const bg = { map: { id: 'volcano_archipelago', provinces: [{ id: 1, ownerId: 9 }, { id: 2, ownerId: 8, lockedUntil: now + 300, isAttackBattleType: true }, { id: 3, ownerId: 7 }, { id: 4, ownerId: 8, lockedUntil: now + 7200 }] },
+      battlegroundParticipants: [{ participantId: 7, clan: { name: 'Cech A' } }, { participantId: 8, clan: { name: 'Cech B' } }, { participantId: 9, clan: { name: 'My' } }], currentParticipantId: 9 };
+    const { pg, errors } = await page([startup(), msg('GuildBattlegroundService.getBattleground', bg)]);
+    const r = await pg.evaluate(() => {
+      saveWatch(new Set([2, 4]));
+      S.gbgNames = { volcano_archipelago: { 1: { conn: [2] }, 2: { conn: [1, 3] }, 3: { conn: [2] }, 4: { conn: [] } } };
+      const t = viewGbgWatch().replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
+      openTabWin('w_gbg');
+      return { t, win: tabWins.has('w_gbg'), inBar: tabVisible('w_gbg') };
+    });
+    if (!/⚔ Cech B za [45] min .* 🏁 1 🛡 Cech B za (1 h 59 min|2 h) .* nesousedí/.test(r.t)) throw new Error(r.t);
+    if (!r.win || r.inBar) throw new Error('mini okno: ' + JSON.stringify(r));
+    return errors;
+  },
+  async 'Spojenci: úrovně za svitky a doporučení podle bonusů'() {
+    const ally = (id, allyId, rarity, level, map) => ({ id, allyId, rarity: { value: rarity }, level, mapEntityId: map, currentLevel: { level, boosts: [] }, nextLevel: { level: level + 1, boosts: [] } });
+    const { pg, errors } = await page([startup(), msg('ResourceService.getPlayerResources', { resources: { ally_manual: 100 } }),
+      msg('AllyService.getAllies', [ally(1, 'sparta', 'epic', 10, null), ally(2, 'medb', 'rare', 5, null)])]);
+    const t = await pg.evaluate(() => {
+      const costs = (n) => Object.fromEntries(Array.from({ length: 30 }, (_, i) => [i + 1, { resources: { ally_manual: n } }]));
+      const boost = (v) => Object.fromEntries(Array.from({ length: 30 }, (_, i) => [i + 1, { type: 'att_boost_attacker', value: v * (i + 1), targetedFeature: 'all' }]));
+      S.allyMeta = new Map([['sparta', { id: 'sparta', levelUpCosts: costs(20), rarityInfo: [{ rarity: { value: 'epic' }, rarityBoosts: [{ boost: boost(3) }] }] }],
+        ['medb', { id: 'medb', levelUpCosts: costs(10), rarityInfo: [{ rarity: { value: 'rare' }, rarityBoosts: [{ boost: boost(1) }] }] }]]);
+      S.allyRar = new Map([['epic', { maxLevel: 12 }], ['rare', { maxLevel: 30 }]]);
+      return viewAllies().replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
+    });
+    // Sparta: 3 body/úr. za 20 svitků (0,15/svitek), max 12 → +2; Medb: 1 bod za 10 (0,1/svitek) → zbytek 60 svitků = +6
+    if (!/Nejvíc bonusů za svitky: medb \+6 · sparta \+2/.test(t) || !/sparta epický 10 \/12 .* → 12 \(\+2\) 40/.test(t) || !/medb vzácný 5 \/30 .* → 15 \(\+10\) 100 10/.test(t)) throw new Error(t);
+    return errors;
+  },
+  async 'Událost: tipy k úkolům (výroby → sada, FP → VB blízko úrovni)'() {
+    const { pg, errors } = await page([startup([{ ...arc, level: 90, state: { forge_points_for_level_up: 1000, invested_forge_points: 900 } }]),
+      msg('InventoryService.getItems', [{ id: 1, name: '30m Rush', inStock: 5, item: { target: 'all_supplies', duration: 1800, __class__: 'SpeedupPayload' } }, { id: 2, name: '5m Rush', inStock: 9, item: { target: 'all_supplies', duration: 300, __class__: 'SpeedupPayload' } }])]);
+    const r = await pg.evaluate(() => [qTip({ iconType: 'workshop', description: 'In a production building, finish a 15-minute production 20 times', maxProgress: 20, currentProgress: 0 }),
+      qTip({ iconType: '', description: 'Spend 50 Forge Points', maxProgress: 50, currentProgress: 0 }), qTip({ iconType: 'workshop', description: 'x', maxProgress: 5, currentProgress: 5 })]);
+    if (!/🎁 30m Rush \(5×\)/.test(r[0]) || !/chybí 100/.test(r[1]) || r[2] !== '') throw new Error(JSON.stringify(r));
+    return errors;
+  },
+  async 'Alarm zásob: zboží pod hranicí jen jednou, znovu po doplnění'() {
+    const { pg, errors } = await page([startup(), msg('ResourceService.getPlayerResources', { resources: { g1: 100, g2: 5000, g9: 1 } })]);
+    const r = await pg.evaluate(() => {
+      cfg.lowOn = true; cfg.lowGoods = 1000;
+      S.goodsEra.set('g1', S.player.era); S.goodsEra.set('g2', S.player.era); S.goodsEra.set('g9', 'BronzeAge');
+      S.alerts = []; lowChecks(); lowChecks();
+      const a = S.alerts.map((x) => x.text);
+      S.resources.g1 = 2000; lowChecks(); S.resources.g1 = 10; lowChecks();
+      return { a, n: S.alerts.length };
+    });
+    if (r.a.length !== 1 || !/g1 100/.test(r.a[0]) || /g2|g9/.test(r.a[0]) || r.n !== 2) throw new Error(JSON.stringify(r));
+    return errors;
+  },
   async 'Nová verze: odznak u ℹ️ a odkaz ke stažení'() {
     const { pg, errors } = await page([startup()]);
     const none = await pg.evaluate(() => document.querySelector('#foe-reader-host').shadowRoot.querySelector('[data-ico="about"] .bdg'));

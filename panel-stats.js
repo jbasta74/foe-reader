@@ -240,6 +240,24 @@ function saveText(name, text, type) {
 const csvCell = (v) => { const s = v == null ? '' : String(v); return /[;"\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
 const csvArmy = (a) => ['all', 'gbg', 'ge', 'qi'].flatMap((k) => a?.[k] || ['', '', '', '']);
 const CSV_ARMY_HEAD = ['Všude', 'GBG', 'Expedice', 'QI'].flatMap((a) => [`${a} útok útočníka`, `${a} obrana útočníka`, `${a} útok obránce`, `${a} obrana obránce`]);
+// CSV z tabulky (Investice, Rating): řádky jako pole hodnot, středník pro Excel.
+function saveCsv(name, rows) {
+  saveText(`foe-reader-${location.hostname.split('.')[0]}-${name}-${dayKey()}.csv`, '\ufeff' + rows.map((r) => r.map(csvCell).join(';')).join('\r\n'), 'text/csv');
+}
+function exportInvestCsv() {
+  const v = invLoad();
+  const rows = [['Stav', 'Hráč', 'Budova', 'Úroveň', 'Místo', 'Místo po vkladu', 'Vklad', 'Odměna', 'Chybí FP / kdy']];
+  for (const o of Object.values(v.open)) if (!o.gone) rows.push(['otevřená', o.owner, o.name, o.level, o.rank, o.rank0, o.fp, o.reward != null ? roundReward(o.reward * (1 + arcBonus(o.gold) / 100)) : '', o.max != null && o.cur != null ? o.max - o.cur : '']);
+  for (const x of v.done) rows.push(['dokončená', x.owner, x.name, x.level, x.rank, x.lastRank, x.invested, x.reward, x.date || new Date(x.t).toISOString().slice(0, 16).replace('T', ' ')]);
+  saveCsv('investice', rows);
+}
+function exportRatingCsv() {
+  const W = rateW().filter((t) => t.on && t.per > 0);
+  const list = (() => { try { return ratedBuildings(); } catch { return []; } })();
+  const rows = [['ID', 'Budova', 'Počet', 'Rozměr', 'Skóre', ...W.map((t) => t.l)]];
+  for (const b of list) rows.push([b.id, b.name, b.n, `${b.w}x${b.l}`, dec((b.score || 0).toFixed(3)), ...W.map((t) => (b.v?.[t.k] != null ? dec(Math.round(b.v[t.k] * 100) / 100) : ''))]);
+  saveCsv('rating', rows);
+}
 function exportCsv(kind) {
   const D = FOE_STATS.data();
   const rows = [];
@@ -268,7 +286,8 @@ function storageSettingsHtml() {
     <div class="cfg">${status}${f.error ? `<div class="hi">${esc(f.error)}</div>` : ''}
       <div class="muted">Data se ukládají vždy v prohlížeči. Ve vybrané složce je navíc soubor <code>${esc(st.fileName() || 'foe-reader-<svět>-<hráč>.json')}</code> a <code>foe-reader-nastaveni.json</code>;
       když stejnou (synchronizovanou) složku vyberete i na druhém počítači, data se při každém uložení sloučí. Po restartu prohlížeče může Chrome chtít přístup povolit znovu
-      (při povolení zvolte „Povolit při každé návštěvě“). Nastavení panelu se navíc synchronizuje přes účet prohlížeče.</div></div>`;
+      (při povolení zvolte „Povolit při každé návštěvě“). Nastavení panelu se navíc synchronizuje přes účet prohlížeče.</div>
+      <div class="muted">Se statistikami se do složky ukládají i investice, vztahy, rezervace v kalkulačce, plány mapy, tempo události, sledované provincie a jejich názvy a deník příhod – na druhém počítači se převezmou (novější změna vyhrává).</div></div>`;
 }
 
 function viewAbout() {
@@ -287,8 +306,12 @@ function viewAbout() {
     <h4>Jazyk / Language</h4>
     <div class="cfg"><div>${[['cs', 'Čeština'], ['en', 'English'], ['pl', 'Polski']].map(([k, l]) => `<button data-lang="${k}" class="fbtn${(cfg.lang || 'cs') === k ? ' on' : ''}">${l}</button>`).join(' ')}</div>
       <div class="muted">Názvy z hry (budovy, zboží, hráči) zůstávají v jazyce hry. / Names from the game stay in the game's language.</div></div>
+    <h4>Mini okna</h4>
+    <div class="cfg"><div>${[['w_gbg', 'gbgWatchWin', 'po vstupu na mapu GBG'], ['w_qi', 'qiMapWin', 'po otevření mapy QI'], ['w_ev', null, '']].map(([id, k, when]) =>
+      `<div><button data-openwin="${id}">${esc(TABS.find((t) => t[0] === id)[1])}</button>${k ? ` <label><input type="checkbox" data-cfg="${k}" ${cfg[k] ? 'checked' : ''}> otevírat samo ${when}</label>` : ''}</div>`).join('')}</div>
+      <div class="muted">Malá samostatná okna jen s tím nejdůležitějším – dají se přesunout a roztáhnout, pamatují si místo. Otevřete je i tlačítkem v záložce GBG, QI nebo Událost.</div></div>
     <h4>Nastavení – zobrazené záložky</h4>
-    <div class="cfg"><div>${TABS.filter(([id]) => !FIXED_TABS.includes(id) && id !== 'mg' && (!BONUS_TABS.includes(id) || bonusOn())).map(([id, l]) =>
+    <div class="cfg"><div>${TABS.filter(([id]) => !FIXED_TABS.includes(id) && id !== 'mg' && !id.startsWith('w_') && (!BONUS_TABS.includes(id) || bonusOn())).map(([id, l]) =>
       `<label><input type="checkbox" data-tabtoggle="${id}" ${tabVisible(id) ? 'checked' : ''}> ${l}</label>`).join(' ')}</div>
       <div class="muted">VB, Upozornění a ℹ️ zůstávají vždy. Vypnutá záložka jen zmizí z lišty – data se sbírají dál a upozornění fungují.</div>
       <div><label><input type="checkbox" data-cfg="fpBar" ${cfg.fpBar ? 'checked' : ''}> okénko „FP ve skladu“ u lišty FP ve hře</label></div>
@@ -320,11 +343,13 @@ function viewLog() {
 }
 
 // Ikony nástrojové lišty
-const ICONS = { den: '☀️', gb: '🏛️', prod: '🏭', rate: '⭐', boost: '💪', gbg: '⚔️', ge: '🧭', qi: '🌀', tav: '🍺', inc: '🎁', neg: '🤝', map: '🗺️', stat: '📊', res: '💰', stock: '📦', tech: '🔬', lvl: '📈', inv: '💹', trh: '🏪', shop: '🛍️', soc: '👥', osada: '🏝️', ev: '🎪', mg: '🧩', log: '📜', alerts: '🔔', about: 'ℹ️' };
+const ICONS = { den: '☀️', gb: '🏛️', prod: '🏭', rate: '⭐', boost: '💪', gbg: '⚔️', ge: '🧭', qi: '🌀', tav: '🍺', inc: '🎁', neg: '🤝', map: '🗺️', stat: '📊', res: '💰', stock: '📦', tech: '🔬', lvl: '📈', inv: '💹', trh: '🏪', shop: '🛍️', soc: '👥', ally: '🦸', osada: '🏝️', ev: '🎪', mg: '🧩', log: '📜', alerts: '🔔', about: 'ℹ️' };
 const TABS = [
   ['den', 'Přehled', viewDay], ['gb', 'VB', viewGB], ['prod', 'Produkce', viewProduction], ['rate', 'Rating', viewRating],
   ['boost', 'Bonusy', viewBoosts], ['gbg', 'GBG', viewGBG], ['ge', 'Expedice', viewGE], ['qi', 'QI', viewQI], ['tav', 'Hospody', viewTaverns],
-  ['inc', 'Příhody', viewIncidents], ['neg', 'Vyjednávání', viewNego], ['map', 'Mapa', viewMap], ['stat', 'Statistiky', viewStats], ['res', 'Suroviny', viewResources], ['stock', 'Sklad', viewStock], ['tech', 'Výzkum', viewResearch], ['lvl', 'Úrovně VB', viewGbLevels], ['inv', 'Investice', viewInvest], ['trh', 'Trh', viewMarket], ['shop', 'Obchod', viewShop], ['soc', 'Vztahy', viewSocial], ['osada', 'Osada', viewSettlement], ['ev', 'Událost', viewEvent], ['mg', 'Minihra', viewMinigame], ['log', 'Log', viewLog], ['alerts', '🔔', viewAlerts], ['about', 'ℹ️', viewAbout],
+  ['inc', 'Příhody', viewIncidents], ['neg', 'Vyjednávání', viewNego], ['map', 'Mapa', viewMap], ['stat', 'Statistiky', viewStats], ['res', 'Suroviny', viewResources], ['stock', 'Sklad', viewStock], ['tech', 'Výzkum', viewResearch], ['lvl', 'Úrovně VB', viewGbLevels], ['inv', 'Investice', viewInvest], ['trh', 'Trh', viewMarket], ['shop', 'Obchod', viewShop], ['soc', 'Vztahy', viewSocial], ['ally', 'Spojenci', viewAllies], ['osada', 'Osada', viewSettlement], ['ev', 'Událost', viewEvent], ['mg', 'Minihra', viewMinigame], ['log', 'Log', viewLog], ['alerts', '🔔', viewAlerts], ['about', 'ℹ️', viewAbout],
+  // mini okna – jen jako samostatná okna (ne v liště); otevírají se tlačítkem v záložce nebo samy (ℹ️ → Mini okna)
+  ['w_gbg', '🎯 Sledované provincie', viewGbgWatch], ['w_qi', '⚛️ QI situace', () => qiMapHtml()], ['w_ev', '📜 Úkoly události', () => evOverviewHtml() || '<p class="muted">Úkoly události se ukážou po načtení hry, když událost běží.</p>'],
 ];
 let tab = 'gb';
 let open = false;

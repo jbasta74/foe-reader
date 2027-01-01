@@ -390,7 +390,8 @@ const qProg = (q) => (q.successConditions || []).map((c) => [c.currentProgress |
 // podmínky ve skupině „or“ stačí splnit jednu z nich
 const qCondHtml = (q) => {
   const cs = qProg(q), orG = (q.successConditionGroups || []).filter((g) => g.type === 'or' && (g.conditionIds || []).length > 1);
-  const one = (c) => `${esc(c[2])} <b>${fmt(c[0])}/${fmt(c[1])}</b>`;
+  const raw = new Map((q.successConditions || []).map((c) => [c.id, c]));
+  const one = (c) => { const tip = raw.get(c[3]) ? qTip(raw.get(c[3])) : ''; return `${esc(c[2])} <b>${fmt(c[0])}/${fmt(c[1])}</b>${tip ? ` <span class="tip2">💡 ${tip}</span>` : ''}`; };
   const used = new Set();
   const parts = [];
   for (const c of cs) {
@@ -401,6 +402,34 @@ const qCondHtml = (q) => {
   }
   return parts.join(' · ');
 };
+// Tipy k úkolům události podle druhu podmínky (iconType je stejný ve všech jazycích; záloha podle textu).
+function qTip(c) {
+  const t = c.iconType || '', d = (c.description || '').toLowerCase(), left = Math.max(0, (c.maxProgress || 0) - (c.currentProgress || 0));
+  if (!left) return '';
+  const invB = (() => { try { return ratedInventory().list; } catch { return []; } })();
+  if (t === 'goods' || /goods building|budov.*zbož|budyn.*towar/.test(d)) {
+    const g = invB.filter((b) => (b.v.g_cur || 0) > 0);
+    return g.length ? `🎁 v inventáři ${g.length} budov se zbožím vašeho věku: ${g.slice(0, 3).map((b) => esc(b.name)).join(', ')}` : 'postavte nejlevnější manufakturu vašeho věku a pak ji zbourejte';
+  }
+  if (t === 'workshop' || /production|výrob|produkc/.test(d)) {
+    const n = [...S.entities.values()].filter((e) => e.type === 'production').length;
+    // nejmenší sada, která dokončí všechny výroby zásob (15min výroba → stačí 30min hromadné urychlení)
+    const need = /(\d+)\s*-?\s*min/.exec(d)?.[1] * 60 || 900;
+    const kit = [...S.inv.values()].filter((v) => v.item?.target === 'all_supplies' && v.item.duration >= need && v.stock > 0).sort((a, b) => a.item.duration - b.item.duration)[0];
+    return `${n ? `máte ${n} výrobních budov – spusťte výrobu ve všech naráz (${Math.ceil(left / n)}× kolo)` : ''}${kit ? `${n ? ' · ' : ''}🎁 ${esc(kit.name)} (${kit.stock}×)` : ''}`;
+  }
+  if (t === 'tavern_silver' || /tavern silver|stříbr|srebr/.test(d)) return `stříbro v hospodě: ${fmt(S.resources.tavern_silver || 0)}`;
+  if (t === 'icon_quest_map' || /infiltrat|sektor|sector/.test(d)) return `pokusy expedice: ${fmt(S.resources.guild_expedition_attempt || 0)}`;
+  if (t === 'icon_negotiation' || /negotiat|vyjedn|negocj/.test(d)) return 'pomocník: záložka Vyjednávání 🤝';
+  if (/forge point|\bfp\b|bodů forge|punkt/.test(d)) {
+    const gbs = [...S.entities.values()].filter((e) => e.type === 'greatbuilding' && (e.player_id == null || e.player_id === myId()) && e.state?.forge_points_for_level_up)
+      .map((e) => ({ e, rest: e.state.forge_points_for_level_up - (e.state.invested_forge_points || 0) })).sort((a, b) => a.rest - b.rest).slice(0, 2);
+    return gbs.length ? `VB nejblíž další úrovni: ${gbs.map((x) => `${esc(entName(x.e.cityentity_id))} (chybí ${fmt(x.rest)})`).join(', ')}` : '';
+  }
+  if (t === 'residential' || /population|obyvatel|ludno/.test(d)) return `chybí ${fmt(left)} obyvatel – domy z inventáře nebo dočasné budovy s obyvateli`;
+  if (t === 'icon_quest_alchemie' || /research|zkoumej|výzkum|zbadaj/.test(d)) return 'ceny technologií: záložka Výzkum 🔬';
+  return '';
+}
 // Tempo události: denní záznam počítadla úkolů (a minivýzvy) → kolik úkolů za den a kdy dosáhnete dalších odměn.
 // Hra konec události neposílá, proto jen odhad data podle dosavadního tempa.
 const EVT_KEY = 'foeReaderEvTempo';
@@ -485,7 +514,8 @@ function evOverviewHtml() {
   return h;
 }
 function viewEvent() {
-  const ov = evOverviewHtml();
+  const ov0 = evOverviewHtml();
+  const ov = ov0 ? '<p><button class="fbtn" data-openwin="w_ev" title="Malé samostatné okno s úkoly události">📜 Úkoly v okně</button></p>' + ov0 : '';
   const ctxs = Object.keys(S.evPrev || {});
   const html = (S.wheel ? evPassHtml('halloween_event') + wheelHtml() : '') + (S.presents ? evPassHtml(S.presents.context) + presentsHtml() : '')
     + (!S.wheel && !S.presents ? ctxs.map(evPassHtml).join('') : '');

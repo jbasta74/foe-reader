@@ -112,6 +112,9 @@ function unlockLabel(k) {
 // Krátký zápis velkých čísel (2,7 mil.)
 const fmtShort = (v) => (v >= 1e9 ? `${dec((v / 1e9).toFixed(2))} mld.` : v >= 1e6 ? `${dec((v / 1e6).toFixed(2))} mil.` : fmt(v));
 // Zboží na odemčení dalších úrovní všech VB: potřeba podle věků × sklad, denní produkce a nejlepší budova z inventáře.
+// označené řádky (zboží, které právě sháníte) – pamatují se v prohlížeči
+const gbGoodMark = (() => { try { return new Set(JSON.parse(localStorage.getItem('foeReaderGoodMark') || '[]')); } catch { return new Set(); } })();
+function gbGoodMarkToggle(g) { gbGoodMark.has(g) ? gbGoodMark.delete(g) : gbGoodMark.add(g); try { localStorage.setItem('foeReaderGoodMark', JSON.stringify([...gbGoodMark])); } catch { /* ignore */ } }
 function viewGbGoods(gbs) {
   const n = gbPlan.n || 5;
   const need = {}, who = {};
@@ -151,7 +154,7 @@ function viewGbGoods(gbs) {
     h += `<h4>${esc(ERA[era] || era)}${rel ? ` <span class="muted">(${rel[1]})</span>` : ''} – chybí <span class="${miss ? 'hi' : 'ok'}">${miss ? fmt(miss) : '✓'}</span>${perDay ? ` · produkce ${fmt(perDay)}/den${miss ? ` → ~${fmt(Math.ceil(miss / perDay))} dní` : ''}` : ''}</h4>
       <table><thead><tr><th>Zboží</th><th class="num">Potřeba</th><th class="num">Máte</th><th class="num">Chybí</th><th>Pro VB</th></tr></thead><tbody>${list.map(([g, v]) => {
         const have = S.resources[g] || 0, m = Math.max(0, v - have);
-        return `<tr class="${m ? '' : 'muted'}"><td>${goodIcon(g, 18)} ${esc(resLabel(g))}</td><td class="num">${fmt(v)}</td><td class="num">${fmt(have)}</td><td class="num">${m ? `<b class="hi">${fmt(m)}</b>` : '<span class="ok">✓</span>'}</td><td class="muted">${esc([...who[g]].join(', '))}</td></tr>`;
+        return `<tr class="${gbGoodMark.has(g) ? 'sel' : m ? '' : 'muted'}" data-gbmark="${esc(g)}" style="cursor:pointer" title="Klik = označit řádek"><td>${goodIcon(g, 18)} ${esc(resLabel(g))}</td><td class="num">${fmt(v)}</td><td class="num">${fmt(have)}</td><td class="num">${m ? `<b class="hi">${fmt(m)}</b>` : '<span class="ok">✓</span>'}</td><td class="muted">${esc([...who[g]].join(', '))}</td></tr>`;
       }).join('')}</tbody></table>`;
     if (miss && rel) h += best.length ? `<p class="muted">🎁 Z inventáře nejvíc zboží tohoto věku na pole: ${best.map((b) => `<b>${findLink(esc(b.name), b.id)}</b> ${b.n > 1 ? `(${b.n}×) ` : ''}${fmt(Math.round(b.v[rel[0]]))}/den, ${dec((b.v[rel[0]] / b.tiles).toFixed(1))}/pole`).join(' · ')}</p>`
       : '<p class="muted">V inventáři není budova, která by vyráběla zboží tohoto věku.</p>';

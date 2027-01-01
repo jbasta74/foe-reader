@@ -21,6 +21,7 @@ function viewAlerts() {
       <div><b>Vyjednávání:</b> ${chk('negoPopup', 'otevřít okno vyjednávání při zahájení')} ${chk('negoGbg', 'pomocník i v GBG')}</div>
       <div><b>Zprávy:</b> ${chk('msgSocial', 'soukromé')} ${chk('msgGuild', 'cechovní')} ${chk('msgSound', 'se zvukem')}</div>
       <div><b>Limitované budovy:</b> ${chk('limOn', 'vypršení')} ${num('limLead', 'hodin předem')} ${chk('limInv', 'po načtení: co lze pozvednout (tiše)')}</div>
+      <div><b>Zásoby:</b> ${chk('lowOn', 'dochází zboží (předchozí, váš a další věk) pod')} ${num('lowGoods', '', 70)} ks</div>
       <div><b>Expedice, QI, aréna a minivýzva:</b> ${chk('endOn', 'konec s nevyužitými pokusy / akcemi / odměnami')} ${num('endLead', 'hodin předem')} · ${chk('fullOn', 'plné akce / pokusy (i aréna)')} ${num('fullLead', 'hodin předem', 40)}</div>
       <div><b>Produkce:</b> ${chk('prodOn', 'město hotovo')} ${num('prodMin', 'od počtu budov')} ${chk('prodOutpost', 'osada a QI')}</div>
     </div>`;
@@ -488,7 +489,7 @@ function viewQI() {
     ${tile('Měna QI', r.guild_raids_currency != null ? fmt(r.guild_raids_currency) : '–', '')}
     ${tile('Produkce v QI', next ? (next.at > now ? 'za ' + dur(next.at - now) : 'hotová') : '–', '')}
   </div>`;
-  h += qiMapHtml();
+  h += (S.qiMap ? '<p><button class="fbtn" data-openwin="w_qi" title="Malé samostatné okno se situací na mapě">⚛️ Situace v okně</button></p>' : '') + qiMapHtml();
   h += qiProdHtml(now);
   h += qiPassHtml(now);
   h += `<h4>Armáda v QI</h4><table><thead><tr><th>Útok útočníka</th><th>Obrana útočníka</th><th>Útok obránce</th><th>Obrana obránce</th></tr></thead>
@@ -657,6 +658,18 @@ function gbgShopBonus() {
   for (const r of e?.reward?.playerRewards || []) if (r.type === 'resource' && r.subType) bonus[r.subType] = (bonus[r.subType] || 0) + (r.amount || 0);
   return { rank, bonus, known: !!e };
 }
+// Hodnota budovy z obchodu podle Ratingu (budova nebo fragment budovy): skóre na pole, FP a zboží za den.
+function shopValue(rw) {
+  const r = rw?.subType === 'fragment' ? rw.assembledReward : rw;
+  if (!r || r.type !== 'building') return null;
+  const cid = [r.subType, String(r.id || '').split('#')[0]].find((x) => x && S.ent.has(x));
+  if (!cid) return null;
+  const sz = S.ent.get(cid);
+  try {
+    const x = rateOne({ cityentity_id: cid, type: sz.type, level: ERAS.indexOf(S.player?.era), state: {} }, sz, rateW().filter((t) => t.on && t.per > 0), rateBs());
+    return { score: x.score, fp: x.v?.strategy_points || 0, goods: (x.v?.g_prev || 0) + (x.v?.g_cur || 0) + (x.v?.g_next || 0), frag: rw.subType === 'fragment' ? rw.requiredAmount : null, w: sz.w, l: sz.l };
+  } catch { return null; }
+}
 function viewShop() {
   const st = S.store;
   if (!st) return '<p class="muted">Otevřete ve hře obchod (události, GBG, antikvář…) – pomocník ukáže, co si můžete dovolit a co je zamčené. Nic nekupuje.</p>';
@@ -674,16 +687,17 @@ function viewShop() {
     const needs = storeNeeds(sl), locked = needs.some((n) => n.have < n.need), sold = !!(sl.purchaseLimit?.maxPurchases && !left);
     const can = costs.length ? Math.min(left, ...costs.map(([k, a]) => (a > 0 ? Math.floor(stock(k) / a) : Infinity))) : 0;
     const canB = gb?.known ? Math.min(left, ...costs.map(([k, a]) => (a > 0 ? Math.floor((stock(k) + (gb.bonus[k] || 0)) / a) : Infinity))) : can;
-    return { sl, rw, costs, left, needs, locked, sold, can, canB, name: `${rw.amount > 1 ? fmt(rw.amount) + '× ' : ''}${rw.name || rw.id || '?'}` };
+    return { sl, rw, val: shopValue(rw), costs, left, needs, locked, sold, can, canB, name: `${rw.amount > 1 ? fmt(rw.amount) + '× ' : ''}${rw.name || rw.id || '?'}` };
   }).filter((r) => (!q || normTxt(r.name).includes(q)) && (!shopSel.afford || (!r.locked && !r.sold && r.canB > 0)));
   let h = `<p><b>${esc(meta?.name || meta?.title || st.id || 'Obchod')}</b>${st.refreshAt ? ` · obnoví se za ${durLong(st.refreshAt - nowServer())}` : ''}${disc ? ' · <span class="ok">slevy platí</span>' : ''}</p>
     <p>${cur.map((k) => `${esc(resLabel(k))}: <b>${fmt(stock(k))}</b>${gb?.known && gb.bonus[k] ? ` <span class="ok" title="Odměna za umístění cechu v GBG: ${gb.rank}.">+${fmt(gb.bonus[k])}</span>` : ''}`).join(' · ')}</p>
     ${gb && !gb.known ? '<p class="muted">Obchod GBG: otevřete ve hře žebříček GBG – připočte se odměna za současné umístění cechu.</p>' : ''}
     <div class="cfg"><input type="text" data-input="shopQ" value="${esc(shopSel.q)}" placeholder="Hledat předmět" style="width:180px"> <label><input type="checkbox" data-shopopt="afford" ${shopSel.afford ? 'checked' : ''}> jen co si můžu dovolit</label></div>
-    <table><thead><tr><th>Předmět</th><th>Cena</th><th class="num" title="Kolik kusů si můžete koupit z toho, co máte">Lze koupit</th><th class="num">Zbývá nákupů</th><th>Stav</th></tr></thead><tbody>${rows.map((r) =>
+    <table><thead><tr><th>Předmět</th><th>Cena</th><th class="num" title="Kolik kusů si můžete koupit z toho, co máte">Lze koupit</th><th class="num">Zbývá nákupů</th><th title="Skóre z Ratingu na pole a FP / zboží za den (budovy a fragmenty budov)">Hodnota</th><th>Stav</th></tr></thead><tbody>${rows.map((r) =>
       `<tr class="${r.sold ? 'muted' : r.locked ? '' : r.can > 0 ? 'safe' : r.canB > 0 ? 'short' : ''}"><td>${esc(r.name)}</td><td>${r.costs.map(([k, a]) => `${fmt(a)} ${esc(resLabel(k))}`).join(' + ')}${disc && r.sl.discount ? ` <span class="ok">−${Math.round(r.sl.discount * 100)} %</span>` : ''}</td>
         <td class="num">${r.sold || r.locked ? '' : r.can === Infinity ? '∞' : `<b>${fmt(r.can)}</b>${r.canB > r.can ? ` <span class="ok" title="s odměnou za umístění v GBG">(${r.canB === Infinity ? '∞' : fmt(r.canB)})</span>` : ''}`}</td>
         <td class="num">${r.left === Infinity ? '' : fmt(r.left)}</td>
+        <td>${r.val ? `<b>${dec(r.val.score.toFixed(2))}</b> <span class="muted">${r.val.w}×${r.val.l}${r.val.fp ? ` · ${fmt(Math.round(r.val.fp))} FP` : ''}${r.val.goods ? ` · ${fmt(Math.round(r.val.goods))} zb.` : ''}${r.val.frag ? ` · ${r.val.frag} frag. na kus` : ''}</span>` : ''}</td>
         <td>${r.sold ? 'vyprodáno' : r.locked ? `🔒 ${r.needs.filter((n) => n.have < n.need).map((n) => `${esc(n.label)} ${fmt(n.have)}/${fmt(n.need)}`).join(', ')}` : r.can > 0 ? '✓' : r.canB > 0 ? 'jen s odměnou GBG' : 'málo měny'}</td></tr>`).join('')}</tbody></table>
     <p class="muted">Zeleně si můžete koupit hned, oranžově až s odměnou za umístění v GBG. Ceny se slevou, jen když se obchod obnoví do 24 h (jako ve hře).</p>`;
   return h;
@@ -809,5 +823,87 @@ function viewSocial() {
   }).join('')}</tbody></table>`;
   if (none.length) h += `<p><b>Přátelé bez jakékoli interakce</b> (${none.length}): <span class="muted">${none.slice(0, 60).map((r) => esc(r.name)).join(', ')}${none.length > 60 ? ' …' : ''}</span></p>`;
   h += '<p class="muted">Bilance = (motivace + hospoda od něj) − (od vás). Červeně hráči, kterým pomáháte, ale nic nevrací. Historie radnice ukazuje jen posledních pár dní – čím častěji ji otevřete, tím přesnější čísla.</p>';
+  return h;
+}
+
+// ===================== Historičtí spojenci =====================
+// Úroveň, rarita a maximum, budova, bonusy; kolik úrovní koupí svitky (výcvikové příručky), které máte,
+// a doporučení, do koho je dát, aby přinesly nejvíc bonusů (váhy z Ratingu). Ceny a bonusy z metadat hry (allies).
+const ALLY_ORDER = ['common', 'uncommon', 'rare', 'epic', 'legendary'];
+const ALLY_RAR_CS = { common: 'běžný', uncommon: 'neobvyklý', rare: 'vzácný', epic: 'epický', legendary: 'legendární' };
+const allyRarity = (a) => a.rarity?.value ?? a.rarity;
+const allyMax = (a) => S.allyRar?.get(allyRarity(a))?.maxLevel ?? Infinity;
+const allyCost = (a, level) => Object.entries(S.allyMeta?.get(a.allyId)?.levelUpCosts?.[level]?.resources || {}).filter(([k]) => k !== '__class__');
+function allyBoostsAt(a, level) {
+  if (level === a.level && a.currentLevel?.boosts?.length) return a.currentLevel.boosts;
+  if (level === a.level + 1 && a.nextLevel?.boosts?.length) return a.nextLevel.boosts;
+  const rank = ALLY_ORDER.indexOf(allyRarity(a));
+  const info = (S.allyMeta?.get(a.allyId)?.rarityInfo || []).filter((r) => { const k = ALLY_ORDER.indexOf(r.rarity?.value ?? r.rarity); return k >= 0 && k <= rank; });
+  return info.flatMap((r) => (r.rarityBoosts || []).map((b) => b.boost?.[level]).filter(Boolean));
+}
+// hodnota bonusů v bodech Ratingu (útok/obrana útočníka i obránce podle vah)
+function allyScore(boosts) {
+  const W = new Map(rateW().filter((t) => t.on && t.per > 0).map((t) => [t.k, t.per]));
+  let sc = 0;
+  for (const b of boosts || []) {
+    const parts = BOOST_PARTS[b.type] || GB_BOOST_PARTS[b.type], f = b.targetedFeature || 'all';
+    for (const p of parts || [b.type]) { const per = W.get(`${p}-${f}`) ?? W.get(p); if (per) sc += (b.value || 0) / per; }
+  }
+  return sc;
+}
+function allyPlan(a, stock) {
+  const left = { ...stock };
+  let level = a.level || 1, cost = 0;
+  const max = allyMax(a);
+  for (; level < max; level++) {
+    const price = allyCost(a, level + 1);
+    if (!price.length || price.some(([id, n]) => (left[id] || 0) < n)) break;
+    for (const [id, n] of price) { left[id] -= n; cost += n; }
+  }
+  const next = level < max ? allyCost(a, level + 1) : [];
+  return { to: level, cost, missing: next.length ? next.reduce((x, [id, n]) => x + Math.max(0, n - (left[id] || 0)), 0) : null, res: next[0]?.[0] || allyCost(a, (a.level || 1) + 1)[0]?.[0] || null };
+}
+// doporučení: svitky postupně do úrovně, která přinese nejvíc bodů bonusu na svitek
+function allyAdvice(list, stock) {
+  const left = { ...stock }, lv = new Map(list.map((a) => [a.id, a.level || 1])), plus = new Map();
+  for (let guard = 0; guard < 5000; guard++) {
+    let best = null;
+    for (const a of list) {
+      const L = lv.get(a.id);
+      if (L >= allyMax(a)) continue;
+      const price = allyCost(a, L + 1);
+      if (!price.length || price.some(([id, n]) => (left[id] || 0) < n)) continue;
+      const c = price.reduce((x, [, n]) => x + n, 0), gain = allyScore(allyBoostsAt(a, L + 1)) - allyScore(allyBoostsAt(a, L));
+      const r = gain / Math.max(1, c);
+      if (gain > 0 && (!best || r > best.r)) best = { a, price, r };
+    }
+    if (!best) break;
+    for (const [id, n] of best.price) left[id] -= n;
+    lv.set(best.a.id, lv.get(best.a.id) + 1);
+    plus.set(best.a.id, (plus.get(best.a.id) || 0) + 1);
+  }
+  return plus;
+}
+function viewAllies() {
+  const list = [...(S.allies?.values() || [])];
+  if (!list.length) return '<p class="muted">Spojenci se načtou s hrou (ubytovaní) a po otevření okna spojenců ve hře (všichni).</p>';
+  const resIds = new Set(list.flatMap((a) => allyCost(a, (a.level || 1) + 1).map(([id]) => id)));
+  const stock = Object.fromEntries([...resIds].map((id) => [id, S.resources[id] || 0]));
+  const adv = S.allyMeta ? allyAdvice(list, stock) : new Map();
+  const bl = (bs) => (bs || []).map((b) => { const parts = BOOST_PARTS[b.type] || GB_BOOST_PARTS[b.type], f = b.targetedFeature || 'all';
+    return `${parts ? parts.map((x) => rateShort(`${x}-${f}`)).join('/') : esc(resLabel(b.type))} +${fmt(b.value)}${parts ? ' %' : ''}`; }).join(', ');
+  const rows = list.map((a) => ({ a, p: S.allyMeta ? allyPlan(a, stock) : null, ent: a.mapEntityId != null ? S.entities.get(a.mapEntityId) : null }))
+    .sort((x, y) => (adv.get(y.a.id) || 0) - (adv.get(x.a.id) || 0) || ALLY_ORDER.indexOf(allyRarity(y.a)) - ALLY_ORDER.indexOf(allyRarity(x.a)) || (y.a.level || 0) - (x.a.level || 0));
+  let h = `<p>${[...resIds].map((id) => `${esc(resLabel(id))}: <b>${fmt(stock[id])}</b>`).join(' · ') || ''}</p>`;
+  if (!S.allyMeta) h += '<p class="muted">Ceny úrovní přijdou s metadaty hry (obnovte hru) – zatím jen seznam.</p>';
+  if (adv.size) h += `<p>💡 Nejvíc bonusů za svitky: ${[...adv].sort((a, b) => b[1] - a[1]).map(([id, n]) => `<b>${esc(S.names.get(S.allies.get(id).allyId) || S.allies.get(id).allyId)}</b> +${n}`).join(' · ')} <span class="muted">(podle vah Ratingu, postupně úroveň s nejvyšším přínosem na svitek)</span></p>`;
+  h += `<table><thead><tr><th>Spojenec</th><th>Rarita</th><th class="num">Úroveň</th><th>Budova</th><th>Bonusy teď</th><th title="Kolik úrovní koupí svitky, které máte (každý spojenec zvlášť)">Se svitky</th><th class="num">Cena</th><th class="num" title="Kolik svitků chybí do další úrovně po nákupu">Chybí do další</th></tr></thead><tbody>${rows.map(({ a, p, ent }) => {
+    const max = allyMax(a), name = S.names.get(a.allyId) || a.allyId;
+    return `<tr class="${adv.get(a.id) ? 'safe' : ''}"><td><b>${esc(name)}</b></td><td>${esc(ALLY_RAR_CS[allyRarity(a)] || allyRarity(a) || '')}</td><td class="num">${fmt(a.level || 1)}${max !== Infinity ? `<span class="muted">/${fmt(max)}</span>` : ''}</td>
+      <td>${ent ? findLink(esc(entName(ent.cityentity_id)), ent.cityentity_id) : '<span class="muted">neubytovaný</span>'}</td><td class="muted">${bl(allyBoostsAt(a, a.level || 1))}</td>
+      <td>${!p ? '?' : p.to > (a.level || 1) ? `<b>→ ${fmt(p.to)}</b> <span class="muted">(+${p.to - (a.level || 1)})</span>` : (a.level || 1) >= max ? '<span class="ok">max</span>' : '–'}</td>
+      <td class="num">${p?.cost ? fmt(p.cost) : ''}</td><td class="num">${p?.missing != null ? fmt(p.missing) : ''}</td></tr>`;
+  }).join('')}</tbody></table>
+    <p class="muted">„Se svitky“ = kam se spojenec dostane, když mu dáte všechny svitky, které máte (každý řádek zvlášť). 💡 rozdělí svitky mezi spojence tak, aby přinesly nejvíc bodů bonusů podle vah z Ratingu. Zeleně spojenci z doporučení.</p>`;
   return h;
 }

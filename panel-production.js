@@ -668,7 +668,7 @@ function viewRating() {
     ;
   const r2 = (x) => (Math.round(x * 100) / 100).toLocaleString(LOC());
   const goods = (v) => (v.g_prev || 0) + (v.g_cur || 0) + (v.g_next || 0);
-  let h = `<div style="margin-bottom:4px"><button class="fbtn ${!rateSel.settings && !rateSel.inv && !rateSel.gbl ? 'on' : ''}" data-rate="list">Výsledky</button><button class="fbtn ${rateSel.inv ? 'on' : ''}" data-rate="inv">Z inventáře</button><button class="fbtn ${rateSel.gbl ? 'on' : ''}" data-rate="gbl">Úrovně VB</button><button class="fbtn ${rateSel.settings ? 'on' : ''}" data-rate="settings">Nastavení hodnot</button>
+  let h = `<div style="margin-bottom:4px"><button class="fbtn ${!rateSel.settings && !rateSel.inv && !rateSel.gbl ? 'on' : ''}" data-rate="list">Výsledky</button><button class="fbtn ${rateSel.inv ? 'on' : ''}" data-rate="inv">Z inventáře</button><button class="fbtn ${rateSel.gbl ? 'on' : ''}" data-rate="gbl">Úrovně VB</button><button class="fbtn" data-act="stratecsv" title="Výsledky Ratingu jako CSV pro Excel (s ID budovy)">⬇ CSV</button><button class="fbtn ${rateSel.settings ? 'on' : ''}" data-rate="settings">Nastavení hodnot</button>
     <label style="margin-left:8px" title="Základní produkce bez vašich bonusů k produkci FP a zboží a včetně Velkých budov – výsledky srovnatelné s FoE Helperem."><input type="checkbox" data-cfg="rateFH" ${cfg.rateFH ? 'checked' : ''}> jako FoE Helper</label></div>`;
   if (rateSel.settings) {
     return h + `<p class="muted">Kolik dané věci má budova vyrobit na jedno pole (včetně podílu cesty), aby za ni dostala 1 bod. Skóre = součet bodů.</p>

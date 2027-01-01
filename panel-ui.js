@@ -79,7 +79,7 @@ function mount() {
     td.ng.ok{background:#d6efc7}td.ng.wp{background:#fbe3b4}td.ng.nn{background:#e6e0d6;color:#7a6f60}
     .fbtn.arc{border-color:#b5651d;color:#8a4a12;font-weight:700}
     .fbtn.arc.on{background:#b5651d;color:#fff;border-color:#b5651d}
-    tr.safe td{background:#d6efc7} tr.short td{background:#fde9cf} tr.resv td{background:#e3ecf8} .resb{border:0;background:none;cursor:pointer;padding:0 2px;font-size:12px;opacity:.55} .resb.on{opacity:1} tr.loss td{background:#f8dcd6} tr.taken td{color:#8a7a60;background:#eee6d6}
+    tr.safe td{background:#d6efc7} tr.short td{background:#fde9cf} tr.resv td{background:#e3ecf8} .tip2{color:#5a6f3a;font-size:11px} .resb{border:0;background:none;cursor:pointer;padding:0 2px;font-size:12px;opacity:.55} .resb.on{opacity:1} tr.loss td{background:#f8dcd6} tr.taken td{color:#8a7a60;background:#eee6d6}
     .ok{color:#2e7d32}
     tr.tot td{border-top:1px solid #c9b48c;font-weight:600}
     table.op td,table.op th{padding:2px 4px;white-space:nowrap}
@@ -165,6 +165,10 @@ function onUiClick(ev) {
     if (fnd) { findInCity(fnd.dataset.find); return; }
     const scb = ev.target.closest('[data-soc]');
     if (scb) { const [k, val] = scb.dataset.soc.split(':'); socSel[k] = k === 'days' ? +val : val; render(); return; }
+    const gmk = ev.target.closest('[data-gbmark]');
+    if (gmk) { gbGoodMarkToggle(gmk.dataset.gbmark); render(); return; }
+    const ow = ev.target.closest('[data-openwin]');
+    if (ow) { openTabWin(ow.dataset.openwin); return; }
     const gmd = ev.target.closest('[data-gbmode]');
     if (gmd) { gbPlan.mode = gmd.dataset.gbmode; render(); return; }
     const gt = ev.target.closest('[data-goto]');
@@ -201,6 +205,8 @@ function onUiClick(ev) {
       else if (sa === 'stgrant') st.grant().then(done);
       else if (sa === 'stsync') st.sync().then(done);
       else if (sa === 'stforget') st.forgetFolder().then(done);
+      else if (sa === 'stinvcsv') exportInvestCsv();
+      else if (sa === 'stratecsv') exportRatingCsv();
       else if (sa === 'stcsvown' && st.ready()) exportCsv('own');
       else if (sa === 'stcsvvis' && st.ready()) exportCsv('visits');
       else if (sa === 'stjson' && st.ready()) saveText(`foe-reader-${st.data().world}-zaloha-${dayKey()}.json`, st.exportJson(), 'application/json');
@@ -393,7 +399,8 @@ function openTabWin(id, restore) {
   if (!def || (BONUS_TABS.includes(id) && !bonusOn())) return;
   if (tabWins.has(id)) { renderTabWin(id); return; }
   const all = loadTabWinCfg();
-  const st = { x: 140 + tabWins.size * 30, y: 80 + tabWins.size * 30, w: id === 'mg' ? 430 : 560, h: id === 'mg' ? 400 : 480, ...(all[id] || {}) };
+  const mini = id.startsWith('w_');
+  const st = { x: 140 + tabWins.size * 30, y: 80 + tabWins.size * 30, w: id === 'mg' ? 430 : mini ? 460 : 560, h: id === 'mg' ? 400 : mini ? 240 : 480, ...(all[id] || {}) };
   const h = document.createElement('div');
   h.className = 'foe-reader-win';
   h.style.cssText = `position:fixed;z-index:2147483645;left:${Math.max(0, Math.min(st.x, innerWidth - 200))}px;top:${Math.max(0, Math.min(st.y, innerHeight - 80))}px;width:${st.w}px;height:${st.h}px;box-sizing:border-box;resize:both;overflow:hidden;min-width:280px;min-height:140px;background:#fbf6ec;border:1px solid #8a6a3a;border-radius:8px;box-shadow:0 8px 30px rgba(0,0,0,.45)`;
@@ -631,7 +638,7 @@ async function bonusUnlock(code) {
   return true;
 }
 // Minihra jen během hry (jako tlačítko ve FoE Helperu).
-const tabVisible = (id) => (id !== 'mg' || (!!MG && !MG.done)) && (!BONUS_TABS.includes(id) || bonusOn()) && (FIXED_TABS.includes(id) || !(cfg.hiddenTabs || []).includes(id));
+const tabVisible = (id) => !id.startsWith('w_') && (id !== 'mg' || (!!MG && !MG.done)) && (!BONUS_TABS.includes(id) || bonusOn()) && (FIXED_TABS.includes(id) || !(cfg.hiddenTabs || []).includes(id));
 function renderTabs() {
   renderIcons();
   const el = root?.getElementById('tabs');

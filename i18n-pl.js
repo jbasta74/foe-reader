@@ -1251,4 +1251,6 @@ globalThis.FOE_I18N.pl = [
   ['Blokovaná (neútočit)', 'Zablokowana (nie atakować)'],
   ['sledované provincie (★ moje', 'obserwowane prowincje (★ moje'],
   ['i cíle cechu 🎯)', 'i cele gildii 🎯)'],
+  ['a hned, když vedení označí nový cíl 🎯', 'i od razu, gdy dowództwo oznaczy nowy cel 🎯'],
+  ['Vedení cechu označilo cíl 🎯', 'Dowództwo gildii oznaczyło cel 🎯'],
 ];

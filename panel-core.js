@@ -193,8 +193,15 @@ const H = {
   'GuildBattlegroundSignalsService.updateSignal'(d) {
     const me = gbgMe(), own = (S.gbg?.battlegroundParticipants || []).find((p) => p.participantId === me);
     if (!own || !d) return;
+    const had = own.signals?.some((x) => (x.provinceId || 0) === (d.provinceId || 0) && x.signal === d.signal);
     own.signals = (own.signals || []).filter((x) => (x.provinceId || 0) !== (d.provinceId || 0));
     if (d.signal) own.signals.push({ provinceId: d.provinceId || 0, signal: d.signal });
+    // nový cíl: otevřít okno s cíli a dát vědět (jen jednou za označení)
+    if (d.signal === 'focus' && !had) {
+      if (cfg.gbgFocusWin !== false) setTimeout(() => openTabWin('w_gbg'), 50);
+      const id = d.provinceId || 0, p = (S.gbg?.map?.provinces || []).find((x) => (x.id ?? 0) === id), left = (p?.lockedUntil || 0) - nowServer();
+      if (cfg.gbgFocusAlert !== false) alert('gbg', `Vedení cechu označilo cíl 🎯 ${provLabel(id)}${p ? ` (${clanName(p.ownerId)})` : ''}${left > 0 ? ` – odemkne se za ${dur(left)}` : ''}.`);
+    }
   },
   'GuildBattlegroundService.getBattleground'(d) {
     // Hra mapu posílá při vstupu do GBG – okno GBG se může otevřít samo (jen při novém vstupu, ne při každém obnovení).
@@ -755,7 +762,7 @@ window.addEventListener('message', (ev) => {
 // ===================== Upozornění =====================
 const CFG_KEY = 'foeReaderSettings', WATCH_KEY = 'foeReaderWatch';
 const CFG_DEFAULT = {
-  sound: true, gbgAttack: true, gbgWatch: true, gbgWatchLead: 1, gbgFocusAlert: true,
+  sound: true, gbgAttack: true, gbgWatch: true, gbgWatchLead: 1, gbgFocusAlert: true, gbgFocusWin: true,
   tavFree: true, tavAgain: true, tavOwnFull: true, prodOn: true, prodMin: 20, prodOutpost: true,
   arcFactor: 'arc', // 'arc' = podle bonusu vlastní Archy (mění se samo), jinak pevné číslo
   tradeOn: true, tradeSound: false, tradeExpired: true, gbContribOn: true,

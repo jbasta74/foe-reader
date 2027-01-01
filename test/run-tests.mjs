@@ -1048,6 +1048,8 @@ const tests = {
       msg('GuildBattlegroundSignalsService.updateSignal', { provinceId: 4, signal: 'focus' }, 'ws'), msg('GuildBattlegroundSignalsService.updateSignal', { provinceId: 5, signal: 'ignore' }, 'ws')]);
     const r = await pg.evaluate(() => {
       if (!alertWatch().has(2) || !alertWatch().has(4)) throw new Error('cíle cechu nejsou v upozorněních');
+      if (!tabWins.has('w_gbg')) throw new Error('okno s cíli se po novém cíli neotevřelo');
+      if (!S.alerts.some((a) => /označilo cíl 🎯/.test(a.text))) throw new Error('chybí upozornění na nový cíl');
       S.gbgNames = { volcano_archipelago: { 1: { conn: [2] }, 2: { conn: [1, 3] }, 3: { conn: [2] }, 4: { conn: [] } } };
       const t = viewGbgWatch().replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
       openTabWin('w_gbg');

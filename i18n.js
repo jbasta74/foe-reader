@@ -517,6 +517,8 @@ globalThis.FOE_I18N = {
     ['Obsazeno, ale vloženo méně než nához', 'Taken, but with less than the contribution'],
     ['Vložil tak málo, že ho nához přeplatí a posune níž – místo nedrží', 'Invested so little that a bid overtakes them and pushes them down – the place is not held'],
     ['– nához ho přeplatí', '– a bid overtakes them'], ['do dokončení chybí', 'missing to complete'],
+    ['a hned, když vedení označí nový cíl 🎯', 'and right away when the leaders mark a new target 🎯'],
+    ['Vedení cechu označilo cíl 🎯', 'The guild leaders marked a target 🎯'],
     ['🎯 Cíle GBG', '🎯 GBG targets'],
     ['🎯 Cíle v okně', '🎯 Targets in a window'],
     ['Malé samostatné okno s cíli cechu (terč ve hře)', 'Small separate window with the guild targets (target marker in the game)'],

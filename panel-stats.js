@@ -308,7 +308,7 @@ function viewAbout() {
       <div class="muted">Názvy z hry (budovy, zboží, hráči) zůstávají v jazyce hry. / Names from the game stay in the game's language.</div></div>
     <h4>Mini okna</h4>
     <div class="cfg"><div>${[['w_gbg', 'gbgWatchWin', 'po vstupu na mapu GBG'], ['w_qi', 'qiMapWin', 'po otevření mapy QI'], ['w_ev', null, '']].map(([id, k, when]) =>
-      `<div><button data-openwin="${id}">${esc(TABS.find((t) => t[0] === id)[1])}</button>${k ? ` <label><input type="checkbox" data-cfg="${k}" ${cfg[k] ? 'checked' : ''}> otevírat samo ${when}</label>` : ''}</div>`).join('')}</div>
+      `<div><button data-openwin="${id}">${esc(TABS.find((t) => t[0] === id)[1])}</button>${k ? ` <label><input type="checkbox" data-cfg="${k}" ${cfg[k] ? 'checked' : ''}> otevírat samo ${when}</label>` : ''}${id === 'w_gbg' ? ` <label><input type="checkbox" data-cfg="gbgFocusWin" ${cfg.gbgFocusWin !== false ? 'checked' : ''}> a hned, když vedení označí nový cíl 🎯</label>` : ''}</div>`).join('')}</div>
       <div class="muted">Malá samostatná okna jen s tím nejdůležitějším – dají se přesunout a roztáhnout, pamatují si místo. Otevřete je i tlačítkem v záložce GBG, QI nebo Událost.</div></div>
     <h4>Nastavení – zobrazené záložky</h4>
     <div class="cfg"><div>${TABS.filter(([id]) => !FIXED_TABS.includes(id) && id !== 'mg' && !id.startsWith('w_') && (!BONUS_TABS.includes(id) || bonusOn())).map(([id, l]) =>

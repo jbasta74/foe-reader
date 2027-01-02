@@ -985,6 +985,24 @@ const tests = {
     if (r.a !== 0 || r.b.length !== 1) throw new Error(JSON.stringify(r));
     return errors;
   },
+  async 'Stavby: upozornění na dokončenou budovu ve městě a v osadě, krátké stavby ne, přehled dne'() {
+    const { pg, errors } = await page([startup()]);
+    const r = await pg.evaluate(() => {
+      const now = Math.floor(nowServer());
+      const ent = (id, cid, at) => ({ id, cityentity_id: cid, type: 'residential', state: { __class__: 'ConstructionState', next_state_transition_at: at } });
+      S.names.set('R_Long', 'Vila'); S.names.set('O_Hut', 'Chýše'); S.names.set('R_Short', 'Bouda');
+      S.entities.set(501, ent(501, 'R_Long', now + 3));
+      S.entities.set(502, ent(502, 'R_Short', now + 3));
+      S.gridMap = { cultural_outpost: { entities: new Map([[503, ent(503, 'O_Hut', now + 3)]]) } };
+      constrSeen.set(`501|${now + 3}`, now - 3600); constrSeen.set(`503|${now + 3}`, now - 600);
+      const day = viewDay().replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
+      S.alerts = []; lastCheck = now - 10; S.serverOffset += 5; timeChecks(); S.serverOffset -= 5;
+      return { day, a: S.alerts.filter((x) => x.kind === 'prod').map((x) => x.text) };
+    });
+    if (!/Stavba – Vila za/.test(r.day) || !/Stavba – Chýše \(/.test(r.day)) throw new Error(r.day);
+    if (r.a.length !== 2 || !r.a.some((t) => /Stavba dokončena – Vila/.test(t)) || !r.a.some((t) => /: Stavba dokončena – Chýše/.test(t))) throw new Error(JSON.stringify(r.a));
+    return errors;
+  },
   async 'QI: situace na mapě – otevřené uzly, cesta v akcích, co stihnu'() {
     const node = (id, state, type, conn, cur, players) => ({ id, state: { nodeId: id, state, currentProgress: cur, playersCount: players, indicator: { value: id === 'b' ? 'attack' : 'none' } }, type, connectedNodes: conn.map((t) => ({ targetNodeId: t, movementCost: { resources: { guild_raids_action_points: 100 } } })) });
     const fight = (ft, req) => ({ requiredProgress: req, armyType: 'attacking', fightType: ft, __class__: 'GuildRaidsMapNodeFight' });

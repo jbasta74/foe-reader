@@ -23,7 +23,7 @@ function viewAlerts() {
       <div><b>Limitované budovy:</b> ${chk('limOn', 'vypršení')} ${num('limLead', 'hodin předem')} ${chk('limInv', 'po načtení: co lze pozvednout (tiše)')}</div>
       <div><b>Zásoby:</b> ${chk('lowOn', 'dochází zboží (předchozí, váš a další věk) pod')} ${num('lowGoods', '', 70)} ks</div>
       <div><b>Expedice, QI, aréna a minivýzva:</b> ${chk('endOn', 'konec s nevyužitými pokusy / akcemi / odměnami')} ${num('endLead', 'hodin předem')} · ${chk('fullOn', 'plné akce / pokusy (i aréna)')} ${num('fullLead', 'hodin předem', 40)}</div>
-      <div><b>Produkce:</b> ${chk('prodOn', 'město hotovo')} ${num('prodMin', 'od počtu budov')} ${chk('prodOutpost', 'osada a QI')}</div>
+      <div><b>Produkce:</b> ${chk('prodOn', 'město hotovo')} ${num('prodMin', 'od počtu budov')} ${chk('prodOutpost', 'osada a QI')} ${chk('buildOn', 'dokončené stavby')}</div>
     </div>`;
   return `<p><button class="fbtn ${alertCfgOpen ? 'on' : ''}" data-act="alertcfg">⚙ Nastavení upozornění ${alertCfgOpen ? '▾' : '▸'}</button></p>
     ${alertCfgOpen ? cfgHtml : ''}
@@ -583,6 +583,8 @@ function viewDay() {
     else if (at) { if (next == null || at < next - 60) { next = at; nextN = 1; } else if (Math.abs(at - next) <= 60) nextN++; }
   }
   row('🏭', 'Produkce ve městě', `${ready ? `<b class="ok">${fmt(ready)} hotovo k vybrání</b>` : 'nic hotového'}${next ? ` · další za ${dur(next - now)}${nextN > 1 ? ` (${fmt(nextN)} budov)` : ''}` : ''}`, ready ? '' : 'muted', 'prod');
+  // Rozestavěné budovy
+  for (const x of constructions().filter((c) => c.at > now - 3600)) row('🏗️', `Stavba – ${esc(x.name)}${x.grid ? ` (${esc(x.grid)})` : ''}`, x.at <= now ? '<b class="ok">hotovo</b>' : `za ${dur(x.at - now)}`, x.at <= now ? '' : 'muted');
   // Osada / QI – časovače produkce
   for (const t of S.timers || []) if (t.type === 'outpostProduction') row('🏝️', `${GRID[t.gridId] || t.gridId} – produkce`, t.at <= now ? '<b class="ok">hotovo</b>' : `za ${dur(t.at - now)}`, t.at <= now ? '' : 'muted', t.gridId === 'cultural_outpost' ? 'osada' : null);
   // Hospody

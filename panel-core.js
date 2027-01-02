@@ -763,7 +763,7 @@ window.addEventListener('message', (ev) => {
 const CFG_KEY = 'foeReaderSettings', WATCH_KEY = 'foeReaderWatch';
 const CFG_DEFAULT = {
   sound: true, gbgAttack: true, gbgWatch: true, gbgWatchLead: 1, gbgFocusAlert: true, gbgFocusWin: true,
-  tavFree: true, tavAgain: true, tavOwnFull: true, prodOn: true, prodMin: 20, prodOutpost: true,
+  tavFree: true, tavAgain: true, tavOwnFull: true, prodOn: true, prodMin: 20, prodOutpost: true, buildOn: true,
   arcFactor: 'arc', // 'arc' = podle bonusu vlastní Archy (mění se samo), jinak pevné číslo
   tradeOn: true, tradeSound: false, tradeExpired: true, gbContribOn: true,
   limOn: true, limLead: 24, limInv: true,
@@ -1253,6 +1253,13 @@ function timeChecks() {
     }
     for (const n of groups.values()) if (n >= (+cfg.prodMin || 1)) alert('prod', `Hotová produkce: ${n} budov k vybrání.`);
   }
+  // Stavby: dokončení budovy ve městě i v osadě / QI (ConstructionState s časem dokončení).
+  if (cfg.buildOn !== false) {
+    for (const x of constructions()) {
+      if (!passed(x.at) || x.at - x.seen < 120) continue; // stavbu na pár vteřin hráč sleduje sám
+      alert('prod', `${x.grid ? x.grid + ': ' : ''}Stavba dokončena – ${x.name}.`);
+    }
+  }
   // Osada a Kvantové invaze: jen časovač další hotové produkce (budovy server při načtení neposílá).
   if (cfg.prodOutpost) {
     // Známe-li budovy osady (po jejím otevření), hlásíme přesně; jinak jen podle časovače.
@@ -1265,6 +1272,21 @@ function timeChecks() {
       if (t.type === 'outpostProduction' && !S.gridMap?.[t.gridId] && passed(t.at)) alert('prod', `${GRID[t.gridId] || t.gridId}: produkce je hotová.`);
     }
   }
+}
+// Rozestavěné budovy (město + známé mřížky osady/QI); seen = kdy jsme stavbu poprvé viděli.
+const constrSeen = new Map();
+function constructions() {
+  const out = [];
+  const add = (e, grid) => {
+    const st = e.state;
+    if (st?.__class__ !== 'ConstructionState' || !st.next_state_transition_at) return;
+    const k = `${e.id}|${st.next_state_transition_at}`;
+    if (!constrSeen.has(k)) constrSeen.set(k, nowServer());
+    out.push({ id: e.id, name: entName(e.cityentity_id), at: st.next_state_transition_at, seen: constrSeen.get(k), grid });
+  };
+  for (const e of S.entities.values()) add(e, null);
+  for (const [g, m] of Object.entries(S.gridMap || {})) for (const e of m.entities.values()) add(e, GRID[g] || g);
+  return out.sort((a, b) => a.at - b.at);
 }
 // Výroba kratší než 5 minut (vojáci v QI, rychlé produkce) – hráč je u ní a vybere ji sám.
 function shortProd(e) {

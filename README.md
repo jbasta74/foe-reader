@@ -92,6 +92,14 @@ Klíče a tvar dat najdete v záložce **Log zpráv**, kde stačí kliknout na �
 - Stav hospody: bez `state` = volná židle, `isSitting` = už tam sedíte, `noChair` = plno, `alreadyVisited` = navštíveno (`nextVisitTime`).
 - Při běhu spolu s FoE Helperem se oba odposlechy řetězí a navzájem si nevadí.
 
+## Překlady / Translations
+Panel je česky, anglicky, polsky, německy, španělsky a rusky (ℹ️ → Jazyk / Language). Překlady do němčiny, španělštiny a ruštiny nemusí vždy přesně odpovídat oficiálním názvům ve hře – opravy jsou vítané.
+
+The panel is available in Czech, English, Polish, German, Spanish and Russian (ℹ️ → Jazyk / Language). Translations may not always match the official in-game names – fixes are welcome:
+- **Small fix:** open an [issue](https://github.com/jbasta74/foe-reader/issues) – write what the text says now, where it is, and how it should read.
+- **Bigger review:** `node tools/i18n-export.mjs translations.csv` exports all phrases to a CSV (semicolon-separated, opens in Excel) with columns `cs; en; pl; de; es; ru`. Fix your language column and attach the file to an issue (or import it yourself with `node tools/i18n-import.mjs translations.csv de` and send a pull request).
+- **New language:** `node tools/i18n-export.mjs translations.csv fr` adds an empty column for it.
+
 ## Podpořte vývoj
 Rozšíření je zdarma a bude zdarma. Pokud vám pomáhá a chcete autorovi poslat kafe, můžete přes Ko-fi – je to čistě dobrovolné:
 

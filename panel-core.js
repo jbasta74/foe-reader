@@ -783,7 +783,7 @@ const CFG_DEFAULT = {
   rateFH: false, // Rating jako FoE Helper (bez bonusů k produkci, s VB)
   fpBar: true, // okénko FP ve skladu u lišty FP ve hře
   techOpt: true, // výzkum: vynechat volitelné technologie
-  lang: 'cs', // jazyk panelu: 'cs' | 'en' | 'pl'
+  lang: 'cs', // jazyk panelu: 'cs' | 'en' | 'pl' | 'de' | 'es' | 'ru' (FOE_LANGS v i18n.js)
   negoPopup: true, // okno Vyjednávání se otevře samo při zahájení vyjednávání // okno kalkulačky VB se otevře samo s otevřením budovy
 };
 const cfg = (() => {
@@ -792,7 +792,7 @@ const cfg = (() => {
 // 0.3.20: koeficient „Arc“ se nově ukládá jako 'arc' (sleduje bonus Archy). Starší uložená hodnota z tlačítka Arc (např. 1,99) se převede.
 if (typeof cfg.arcFactor === 'number' && !cfg.arcMigrated && ![1.8, 1.85, 1.9, 1.92, 1.95, 2].includes(cfg.arcFactor)) cfg.arcFactor = 'arc';
 cfg.arcMigrated = true;
-// Jazyk panelu: texty jsou v kódu česky, při angličtině se hotové HTML přeloží (i18n.js).
+// Jazyk panelu: texty jsou v kódu česky, při jiném jazyce se hotové HTML přeloží (i18n.js + i18n-<jazyk>.js).
 const L = (h) => (cfg.lang && cfg.lang !== 'cs' && globalThis.FOE_I18N?.tr ? globalThis.FOE_I18N.tr(h, cfg.lang) : h);
 const saveCfgLocal = () => { try { localStorage.setItem(CFG_KEY, JSON.stringify(cfg)); } catch { /* ignore */ } };
 // Nastavení se navíc synchronizuje přes účet prohlížeče a do složky se statistikami (viz stats.js).
@@ -1313,9 +1313,11 @@ function gbNewRules() {
 const roundReward = (x) => Math.round(Math.round(x * 1000) / 1000);
 const entBonuses = (e) => [...(e.bonuses || []), ...(e.bonus && typeof e.bonus === 'object' ? [e.bonus] : [])];
 // Čísla a data podle jazyka panelu (čeština: 1 234,5 · angličtina: 1,234.5).
-const LOC = () => ({ en: 'en-GB', pl: 'pl-PL' })[cfg.lang] || 'cs-CZ';
-const nfCs = new Intl.NumberFormat('cs-CZ'), nfEn = new Intl.NumberFormat('en-GB'), nfPl = new Intl.NumberFormat('pl-PL', { useGrouping: 'always' });
-const fmt = (n) => (n == null ? '–' : (cfg.lang === 'en' ? nfEn : cfg.lang === 'pl' ? nfPl : nfCs).format(n));
+const LOC = () => (globalThis.FOE_LANGS || []).find((l) => l[0] === cfg.lang)?.[2] || 'cs-CZ';
+const nfs = new Map();
+// polština a španělština by čtyřmístná čísla neseskupily (1234) – seskupovat vždy jako ve hře
+const nf = () => { const l = LOC(); if (!nfs.has(l)) nfs.set(l, new Intl.NumberFormat(l, /^(pl|es)/.test(l) ? { useGrouping: 'always' } : {})); return nfs.get(l); };
+const fmt = (n) => (n == null ? '–' : nf().format(n));
 const dec = (s) => (cfg.lang === 'en' ? String(s) : String(s).replace('.', ','));
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const nowServer = () => Date.now() / 1000 + S.serverOffset;

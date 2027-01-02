@@ -58,7 +58,8 @@ async function noCzech(lang) {
   const { pg, errors } = await page([startup([arc, zeus]), msg('ResourceService.getPlayerResources', { resources: { strategy_points: 50, money: 5000, guild_expedition_attempt: 3 } }),
     msg('GuildBattlegroundService.getPlayerLeaderboard', [{ player: { player_id: ME, name: 'Tester' }, battlesWon: 10 }]),
     foreignGb(100), msg('GreatBuildingsService.getConstruction', [817, OTHER], 'req'), msg('GreatBuildingsService.getConstruction', { rankings: rankings([1]) })], { lang });
-  const CZ = /[ěščřžýáíéůúťďňĚŠČŘŽÝÁÍÉŮÚŤĎŇ]/;
+  // španělština má á é í ú – tam hledat jen čistě česká písmena
+  const CZ = lang === 'es' ? /[ěščřžýůťďňĚŠČŘŽÝŮŤĎŇ]/ : /[ěščřžýáíéůúťďňĚŠČŘŽÝÁÍÉŮÚŤĎŇ]/;
   const ids = await pg.evaluate(() => [...document.querySelector('#foe-reader-host').shadowRoot.querySelectorAll('[data-ico]')].map((b) => b.dataset.ico));
   const bad = new Set();
   const collect = () => pg.evaluate((re) => {
@@ -79,7 +80,7 @@ async function noCzech(lang) {
     await openTab(pg, id);
   }
   const left = [...bad].filter((t) => !/Čeština|Názvy z hry/.test(t));
-  if (left.length) throw new Error('nepřeložené texty (doplňte do i18n.js):\n      ' + left.slice(0, 30).join('\n      '));
+  if (left.length) throw new Error('nepřeložené texty (doplňte do i18n-en.js a ostatních jazyků):\n      ' + left.slice(0, 30).join('\n      '));
   return errors;
 }
 
@@ -180,6 +181,27 @@ const tests = {
   },
   async 'Angličtina: žádný český text v záložkách (kontrola slovníku)'() { return noCzech('en'); },
   async 'Polština: žádný český text v záložkách (kontrola slovníku)'() { return noCzech('pl'); },
+  async 'Němčina: žádný český text v záložkách'() { return noCzech('de'); },
+  async 'Španělština: žádný český text v záložkách'() { return noCzech('es'); },
+  async 'Ruština: žádný český text v záložkách'() { return noCzech('ru'); },
+  async 'Jazyky: každý slovník pokrývá všechny fráze, nic navíc, čísla podle jazyka'() {
+    const { pg, errors } = await page([startup()]);
+    const r = await pg.evaluate(() => {
+      const en = new Map(globalThis.FOE_I18N.en), out = {};
+      for (const [l] of globalThis.FOE_LANGS.filter(([l]) => l !== 'cs' && l !== 'en')) {
+        const m = new Map(globalThis.FOE_I18N[l] || []);
+        out[l] = { miss: [...en.keys()].filter((k) => !m.get(k)).slice(0, 5), orphan: [...m.keys()].filter((k) => !en.has(k)).slice(0, 5) };
+      }
+      const nums = {};
+      for (const l of ['cs', 'en', 'pl', 'de', 'es', 'ru']) { cfg.lang = l; nums[l] = fmt(1234567); }
+      cfg.lang = 'cs';
+      return { out, nums };
+    });
+    for (const [l, v] of Object.entries(r.out)) if (v.miss.length || v.orphan.length) throw new Error(`${l}: chybí ${v.miss.join(' | ')} · navíc ${v.orphan.join(' | ')}`);
+    const n = Object.fromEntries(Object.entries(r.nums).map(([k, v]) => [k, v.replace(/[\u00a0\u202f]/g, ' ')]));
+    if (n.de !== '1.234.567' || n.es !== '1.234.567' || n.ru !== '1 234 567' || n.en !== '1,234,567') throw new Error(JSON.stringify(n));
+    return errors;
+  },
   async 'Polština: slovník pokrývá všechny fráze a kalkulačka je polsky'() {
     const { pg, errors } = await page([startup([arc]), foreignGb(100), msg('GreatBuildingsService.getConstruction', [817, OTHER], 'req'),
       msg('GreatBuildingsService.getConstruction', { rankings: rankings([1]) })], { lang: 'pl' });
@@ -188,7 +210,7 @@ const tests = {
       return { miss: [...en.keys()].filter((k) => !pl.get(k)), orphan: [...pl.keys()].filter((k) => !en.has(k)) };
     });
     if (cov.miss.length) throw new Error('chybí polský překlad (node tools/i18n-export.mjs → doplnit → i18n-import.mjs): ' + cov.miss.slice(0, 10).join(' | '));
-    if (cov.orphan.length) throw new Error('polské fráze, které nejsou v i18n.js: ' + cov.orphan.slice(0, 10).join(' | '));
+    if (cov.orphan.length) throw new Error('polské fráze, které nejsou v i18n-en.js: ' + cov.orphan.slice(0, 10).join(' | '));
     await pg.waitForTimeout(500);
     const t = (await calcText(pg)).replace(/\u00a0/g, ' ');
     if (!t.includes('Kalkulator WB') || !t.includes('(miedziany)')) throw new Error('kalkulačka není polsky: ' + t.slice(0, 300));

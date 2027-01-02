@@ -1,6 +1,6 @@
 // Import překladu z CSV (export z i18n-export.mjs) → i18n-<jazyk>.js.
 // Použití: node tools/i18n-import.mjs translations.csv pl
-// Nový jazyk je pak potřeba přidat do manifest.json (za i18n.js), do test/harness.html a do přepínače jazyka (panel-stats.js, panel-core.js).
+// Nový jazyk je pak potřeba přidat do manifest.json (za i18n-en.js), do test/harness.html a do FOE_LANGS v i18n.js (přepínač i formát čísel).
 import fs from 'node:fs';
 import { loadDicts, parseCsv, writeLang } from './i18n-lib.mjs';
 

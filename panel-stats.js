@@ -304,7 +304,7 @@ function viewAbout() {
       <tr><td>Zachyceno zpráv</td><td>${fmt([...S.log.values()].reduce((a, l) => a + l.count, 0))} (${S.log.size} druhů)</td></tr>
     </tbody></table>
     <h4>Jazyk / Language</h4>
-    <div class="cfg"><div>${[['cs', 'Čeština'], ['en', 'English'], ['pl', 'Polski']].map(([k, l]) => `<button data-lang="${k}" class="fbtn${(cfg.lang || 'cs') === k ? ' on' : ''}">${l}</button>`).join(' ')}</div>
+    <div class="cfg"><div>${(globalThis.FOE_LANGS || [['cs', 'Čeština']]).map(([k, l]) => `<button data-lang="${k}" class="fbtn${(cfg.lang || 'cs') === k ? ' on' : ''}">${l}</button>`).join(' ')}</div>
       <div class="muted">Názvy z hry (budovy, zboží, hráči) zůstávají v jazyce hry. / Names from the game stay in the game's language.</div></div>
     <h4>Mini okna</h4>
     <div class="cfg"><div>${[['w_gbg', 'gbgWatchWin', 'po vstupu na mapu GBG'], ['w_qi', 'qiMapWin', 'po otevření mapy QI'], ['w_ev', null, '']].map(([id, k, when]) =>

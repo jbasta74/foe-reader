@@ -5,7 +5,7 @@ import vm from 'node:vm';
 
 export const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
 
-// Načte i18n.js a všechny i18n-<jazyk>.js → { en: [[cs, en]…], pl: […], … }
+// Načte i18n.js (jádro) a všechny i18n-<jazyk>.js (i18n-en.js = základ) → { en: [[cs, en]…], pl: […], … }
 export function loadDicts() {
   const ctx = { globalThis: {} };
   ctx.globalThis = ctx;
